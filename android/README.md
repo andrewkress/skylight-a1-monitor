@@ -1,0 +1,55 @@
+# Android setup
+
+## Build
+
+Use Linux with Bash, JDK 17, Python 3.11+, curl, OpenSSL, sha256sum and Android SDK platform tools. Install SDK platform 33 and Build Tools 34.0.0. Set ANDROID_HOME to the absolute SDK directory and put adb on PATH. Run all commands from the repository root.
+
+```bash
+sdkmanager "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+bash android/build.sh
+```
+
+The script downloads [Eclipse Paho Java](https://github.com/eclipse-paho/paho.mqtt.java) 1.2.5 from Maven Central, checks its SHA-256 digest and signs two packages in .lab/sdk. Save frame.p12 and frame.pass together in a secure backup. Updates require the same key. Keep the temporary debuggable provision.apk private. The daily app is monitor.apk.
+
+## Pair and install
+
+1. Reserve the printer address in your router. Confirm the printer and frame share a trusted LAN that permits local camera and MQTT access.
+2. Run the pairing command below. Check the IP on the printer before trusting the first TLS fingerprints. The tool prompts for the printer serial and LAN code locally. Investigate unexpected certificate changes before pairing again.
+3. Enable USB debugging in Android Developer options, connect the frame with a data cable and authorize your own computer. Verify the intended device with adb devices. If several devices are attached, set ANDROID_SERIAL to the frame's serial.
+4. Run the installer. It temporarily installs provision.apk to copy the pairing file into app-private storage, compares the copy and installs the signed release. Keep the cable connected throughout.
+
+```bash
+python3 dashboard.py --pair
+adb devices
+bash android/install.sh
+```
+
+If interrupted after staging, immediately reinstall the release with the update command below. Check that the following command reports “package not debuggable” before leaving the frame unattended.
+
+```bash
+adb shell run-as local.andy.printmonitor id
+```
+
+The monitor pins separate TLS leaf certificates for telemetry and camera. If the printer address changes or the camera was unavailable during pairing, repeat pairing and installation. Removing app storage erases the pairing.
+
+## Optional setup
+
+- To start automatically, select A1 mini Monitor in Android Settings → Apps → Default apps → Home app. Choose Skylight there to restore the original launcher. Tap the dashboard printer name to reach Settings.
+- Install Bambu Handy separately to use the MakerWorld shortcut. Grant the monitor permission to display over other apps for the floating return button. The shortcut resumes Handy where you left it. Android may hide overlays on sensitive screens. Return to the dashboard before switching to another app.
+- Tap the clock to preview or toggle night mode. Between 10 PM and 7 AM local time the dashboard requests 8% brightness after two minutes without a touch. One tap wakes it. This affects only the dashboard window.
+- If the stock Bluetooth service crashes on startup, turning off Bluetooth may help. The monitor uses Wi-Fi.
+
+Verify the camera and readings, turn USB debugging back off, and use the frame's separate power supply.
+
+## Updates
+
+Rebuild with the original signing key and use the following command to preserve the pairing. Turn USB debugging on only while needed.
+
+```bash
+bash android/build.sh
+adb install --no-incremental --no-streaming -r .lab/sdk/monitor.apk
+```
+
+## Printer messages
+
+The dashboard maps selected eight-digit device error codes from [Bambu's English error table](https://e.bambulab.com/query.php?lang=en) to local explanations. For other codes, check the printer or Handy. The dashboard never sends a print job.
