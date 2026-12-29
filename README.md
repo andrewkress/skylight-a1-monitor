@@ -6,6 +6,8 @@ Turn a Skylight photo frame into a standalone touchscreen monitor for a Bambu La
 
 The screenshot shows the browser demo with sample data and a generated camera illustration. The Android dashboard replaces the demo selector with a shortcut to Bambu Handy.
 
+See the [enhancement checklist](TODO.md) for proposed improvements.
+
 ## Try the demo
 
 Open [sample.html](sample.html) locally with [demo.png](demo.png) alongside it. Choose a printer state in the header and tap the camera to enlarge it. Alternatively, run the following with Python 3.11+ and open [the local demo](http://127.0.0.1:8765).
