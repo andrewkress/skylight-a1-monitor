@@ -1,27 +1,44 @@
 name: Publish signed monitor
 on:
   push:
-    tags: ['v[0-9]*']
+    tags: ['v*']
+    branches: [main]
+    paths: ['.github/release-tag']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing signed release tag
+        required: true
+        type: string
 permissions:
   contents: write
 jobs:
   publish:
     runs-on: ubuntu-latest
     env:
+      REQUESTED_TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Verify and publish the locally signed release
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[1-9][0-9]{0,8}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="$REQUESTED_TAG"
+          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GH_REPO/contents/.github/release-tag?ref=$GITHUB_SHA")
+          fi
+          [[ "$tag" =~ ^v[1-9][0-9]{0,8}$ ]]
           gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GH_REPO/contents/monitor.apk?ref=$GITHUB_SHA" > monitor.apk
+            "repos/$GH_REPO/contents/monitor.apk?ref=$tag" > monitor.apk
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" verify --print-certs monitor.apk > certificate.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: 9fc778a605e9bdaebc36c233f834cee4d83961ff703da853b2810f92ed2ac82d' certificate.txt
           "$(dirname "$tools")/aapt" dump badging monitor.apk > manifest.txt
-          grep -F "package: name='local.andy.printmonitor' versionCode='${GITHUB_REF_NAME#v}'" manifest.txt
+          grep -F "package: name='local.andy.printmonitor' versionCode='${tag#v}'" manifest.txt
           if grep -q application-debuggable manifest.txt; then exit 1; fi
-          gh release create "$GITHUB_REF_NAME" monitor.apk --verify-tag --latest \
-            --title "Skylight A1 Monitor $GITHUB_REF_NAME" --generate-notes
+          gh release create "$tag" monitor.apk --verify-tag --latest \
+            --title "Skylight A1 Monitor $tag" --generate-notes
