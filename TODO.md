@@ -2,7 +2,19 @@
 
 These are proposed improvements. Keep the dashboard usable without a server and leave print job controls in Bambu Handy.
 
-## Implemented locally in 1.3.0 · awaiting frame tests
+## 1.4.0 · built and awaiting frame tests
+
+- [x] Print statistics from the last 20 local observations, with active time and success rate.
+- [x] Match cached 3MF plate previews by name, with manual selection for unmatched jobs.
+- [x] Idle clock, printer status and optional weather for a selected city.
+- [x] Opt-in local timelapse capture, playback and deletion.
+- [ ] Test these features during a complete print on the frame, including a pause, a network interruption and playback.
+
+## Separate future release
+
+- [ ] Dashboard customization, including choosing which metrics to show.
+
+## Released in 1.3.0
 
 - [x] **Connection diagnostics.** Show Wi-Fi, printer reports and camera status separately. Retry both feeds while retaining certificate checks.
 - [x] **AMS Lite.** Display the active slot, material and color from the printer. Hide the badge for external spools or missing data.

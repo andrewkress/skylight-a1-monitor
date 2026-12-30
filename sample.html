@@ -57,6 +57,15 @@ article{position:relative}
 #faultCodes{font: .8em monospace;color:#ffd1b6;overflow-wrap:anywhere}
 #acknowledge{margin-top:.8em;background:#ffbf97;color:#361807;font-weight:700;padding:0 1em;width:auto;min-height:44px}
 #age{font-size:.8em;color:#ffcd86}
+#model{position:absolute;right:1em;bottom:4.1em;width:25%;height:auto;aspect-ratio:1;border-radius:1em;background:#161c20ed;box-shadow:0 5px 20px #0005;overflow:hidden}
+#model img{object-fit:contain}
+#model.large{inset:8%;margin:auto;width:auto;height:84%;z-index:3}
+#saver{position:fixed;inset:0;width:100%;height:100%;z-index:5;flex-direction:column;background:radial-gradient(ellipse at 50% 115%,#123d36,#091318 62%,#070c10);border:0;border-radius:0;gap:2.2vh}
+#saverTime{font-size:min(18vw,29vh);letter-spacing:-.07em;line-height:1;font-weight:620}
+#saverDay{font-size:min(4vw,6vh);color:#b1c3cc}
+#saverState{color:#9aefbb;font-size:min(3.4vw,5.5vh)}
+#conditions{font-size:min(3vw,4vh)}
+#saver small{font-size:.85em;color:#a6b0b9}
 [hidden]{display:none!important}
 @media(min-aspect-ratio:2/1){body{font-size:2.7vh}section{min-height:48vh}}
 @media(max-aspect-ratio:1/1),(max-width:680px){
@@ -71,12 +80,16 @@ footer{display:grid;grid-template-columns:1fr 1fr}.metric{padding:2.8vw 3.4vw}.m
 @media(max-width:375px){.brand{font-size:.97em}.side{gap:4px}.side select{font-size:.76em;padding:.6em .3em}}
 </style></head>
 <body>
+<button id="saver" hidden aria-label="Return to dashboard">
+<span id="saverDay"></span><span id="saverTime"></span><span id="saverState"></span>
+<span id="conditions"></span><small id="weatherCredit" hidden>Weather by Open-Meteo</small>
+<small>Tap to return</small></button>
 <main>
 <header>
 <div class="brand"><svg viewBox="0 0 32 32"><path d="M16 2 2 10l14 8 14-8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>Bambu Lab A1 mini</div>
 <div class="side">
 <select id="demo" aria-label="Preview printer state">
-<option value="RUNNING">Demo · Printing</option><option value="PAUSE">Demo · Paused</option><option value="FINISH">Demo · Finished</option><option value="FAILED">Demo · Failed</option><option value="IDLE">Demo · Idle</option><option value="OFFLINE">Demo · Offline</option><option value="CAM">Demo · Camera lost</option><option value="REPORT">Demo · Reports lost</option><option value="EMPTY">Demo · Runout</option><option value="TANGLE">Demo · Tangle</option><option value="AMS">Demo · AMS Lite</option></select>
+<option value="RUNNING">Demo · Printing</option><option value="PAUSE">Demo · Paused</option><option value="FINISH">Demo · Finished</option><option value="FAILED">Demo · Failed</option><option value="IDLE">Demo · Idle</option><option value="OFFLINE">Demo · Offline</option><option value="CAM">Demo · Camera lost</option><option value="REPORT">Demo · Reports lost</option><option value="EMPTY">Demo · Runout</option><option value="TANGLE">Demo · Tangle</option><option value="AMS">Demo · AMS Lite</option><option value="CLOCK">Demo · Idle clock</option></select>
 <span id="mode">Local printer</span>
 <time id="clock"></time>
 <button id="full" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
@@ -86,6 +99,7 @@ footer{display:grid;grid-template-columns:1fr 1fr}.metric{padding:2.8vw 3.4vw}.m
 <span class="cam"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-4v12l-7-4"/></svg><span id="camLabel">Camera</span></span>
 <span id="filament" hidden><span id="swatch"></span><span id="material"></span></span>
 <button id="lamp" hidden disabled>Light</button>
+<button id="model" hidden aria-label="Enlarge print preview"><img id="plate" alt="Print preview"></button>
 <button id="zoom" aria-label="Expand camera"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M4 14v6h6M4 20l7-7"/></svg></button></figure>
 <article>
 <div><div class="row"><div class="tag" id="state" role="status"></div></div><span id="age"></span><h1 id="job"></h1><div id="reason"></div></div>
@@ -287,6 +301,39 @@ function showFilament(f){
  $('swatch').style.backgroundColor=color;
  $('filament').title='AMS Lite · '+$('material').textContent+' '+color;
 }
+let touchedAt=Date.now(), modelVersion=null;
+function wakeDashboard(){
+ if(!live&&$('demo').value==='CLOCK'){$('demo').value='IDLE';preview()}
+ touchedAt=Date.now();
+ $('saver').hidden=true;
+}
+document.addEventListener('pointerdown',()=>{touchedAt=Date.now()});
+$('saver').onclick=wakeDashboard;
+$('model').onclick=e=>{e.stopPropagation();$('model').classList.toggle('large')};
+$('plate').onerror=()=>{$('model').hidden=true;modelVersion=null};
+function extras(d,k){
+ const version=d.model||null;
+ if(modelVersion!==version){
+  modelVersion=version;
+  $('model').hidden=!version;
+  $('model').classList.remove('large');
+  if(version)$('plate').src='/model?v='+version;
+  else $('plate').removeAttribute('src');
+ }
+ const idle=(k==='IDLE'||k==='FINISH')&&!progress.at&&!Number(d.print_error)&&
+  !issues(d).alerts.length&&!(d.reportAge>=15)&&!cam.classList.contains('big');
+ if(!idle)touchedAt=Date.now();
+ const visible=d.saver&&idle&&Date.now()-touchedAt>=180000;
+ $('saver').hidden=!visible;
+ if(visible){
+  const date=new Date();
+  $('saverDay').textContent=date.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+  $('saverTime').textContent=time(date);
+  $('saverState').textContent=k==='IDLE'?'●  Ready to print':'●  Print finished';
+  $('conditions').textContent=d.weather||'';
+  $('weatherCredit').hidden=!d.weather;
+ }
+}
 function show(d){
  showFilament(d.filament);
  showLamp(d.lamp);
@@ -299,6 +346,7 @@ function show(d){
  const wasFinished=progress.at;
  progress=completion(progress,d,new Date());
  renderAlerts(d,k,!wasFinished&&!!progress.at);
+ extras(d,k);
  $('complete').hidden=!progress.at;
  if(progress.at){
   $('observed').textContent='Seen at '+time(progress.at);
@@ -321,6 +369,11 @@ photo.onload=()=>{photo.hidden=false;$('camLabel').textContent=live?'Printer cam
 photo.onerror=()=>clearCamera('Camera unavailable');
 function preview(){
  const choice=$('demo').value;
+ if(choice==='CLOCK'){
+  touchedAt=Date.now()-181000;
+  show({gcode_state:'IDLE',saver:true,weather:'Demo · 68°F · Partly cloudy'});
+  return;
+ }
  const alarm=choice==='EMPTY'||choice==='TANGLE';
  const k=alarm?'PAUSE':['CAM','AMS'].includes(choice)?'RUNNING':choice==='REPORT'?'OFFLINE':choice, done=k==='FINISH', idle=k==='IDLE';
  show(k==='OFFLINE'?{gcode_state:k,reportAge:choice==='REPORT'?53:null}:{gcode_state:k,subtask_name:'Spiral vase',filament:choice==='AMS'?{slot:3,color:'F47B21',material:'PLA'}:null,print_error:choice==='EMPTY'?0x07FF8011:0,

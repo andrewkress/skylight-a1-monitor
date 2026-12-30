@@ -33,7 +33,64 @@ final class Printer {
     private volatile String telemetryError = "Connecting", cameraError = "Connecting";
     private volatile int generation;
 
-    Printer(JSONObject settings, SharedPreferences prefs) {
+    private String previewJob="";
+    private int previewPlate=1, revision, imageVersion;
+    private byte[] preview;
+    private final java.util.concurrent.ExecutorService previews=java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    ModelPreview models() throws Exception {
+        return new ModelPreview(factory("mqtt"),config.getString("host"),config.getString("code"));
+    }
+
+    synchronized byte[] preview() { return preview; }
+    synchronized int jobRevision() { return previewJob.isEmpty()?-1:revision; }
+
+    private void checkModel() {
+        String state=fields.optString("gcode_state");
+        if ("IDLE".equals(state)||"FAILED".equals(state)||state.startsWith("CANCEL")||"FINISH".equals(state)) {
+            if (!previewJob.isEmpty()) { revision++; preview=null; previewJob=""; }
+            return;
+        }
+        if (!("RUNNING".equals(state)||"PAUSE".equals(state)||"PREPARE".equals(state))) return;
+        String job=fields.optString("subtask_name","");
+        String file=fields.optString("gcode_file","");
+        if (job.isEmpty()) job=file;
+        if (job.isEmpty()) return;
+        java.util.regex.Matcher plate=java.util.regex.Pattern.compile("plate_([0-9]{1,3})[.]gcode").matcher(file);
+        int number=plate.find()?Integer.parseInt(plate.group(1)):1;
+        if (previewJob.equals(job)&&previewPlate==number) return;
+        previewJob=job;
+        previewPlate=number;
+        preview=null;
+        fetchPreview(++revision,null,null);
+    }
+
+    synchronized void fetchPreview(int token,String path,java.util.function.Consumer<Boolean> callback) {
+        String job=previewJob;
+        int plate=previewPlate;
+        previews.execute(()->{
+            boolean success=false;
+            if (jobRevision()==token) try (ModelPreview service=models()) {
+                String source=path!=null?path:ModelPreview.match(service.list(),job);
+                if (source!=null) {
+                    byte[] image=service.read(source,plate);
+                    android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
+                    opt.inJustDecodeBounds=true;
+                    android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,opt);
+                    if ("image/png".equals(opt.outMimeType) && opt.outWidth>0 && opt.outHeight>0 &&
+                            opt.outWidth<=2048 && opt.outHeight<=2048) synchronized(this) {
+                        if (token==jobRevision()) { preview=image; imageVersion++; success=true; }
+                    }
+                }
+            } catch (Exception ignored) { /* Previews are optional. Never disrupt telemetry. */ }
+            if (callback!=null) callback.accept(success);
+        });
+    }
+
+    final Timelapse lapse;
+
+    Printer(JSONObject settings, SharedPreferences prefs, File root) {
+        lapse = new Timelapse(root,prefs);
         storage = prefs;
         if (tracking()) history = new PrintHistory(storage.getString("jobs",""));
         config = settings;
@@ -54,7 +111,8 @@ final class Printer {
     }
 
     synchronized String historyText() {
-        return (history == null ? new PrintHistory(storage.getString("jobs","")) : history).display();
+        PrintHistory records=history == null ? new PrintHistory(storage.getString("jobs","")) : history;
+        return records.statistics()+"\n\n"+records.display();
     }
 
     synchronized void retry() {
@@ -132,6 +190,7 @@ final class Printer {
             data.put("filament",new JSONObject().put("slot",filament.active+1)
                     .put("material",filament.material()).put("color",filament.color()));
         }
+        if (online && preview!=null && !previewJob.isEmpty()) data.put("model",imageVersion);
         data.put("lamp", online ? lamp.status(now()) : "offline");
         return data.put("camera",frame()!=null).toString();
     }
@@ -193,6 +252,8 @@ final class Printer {
                     lastReport = reported = now();
                 }
             }
+            checkModel();
+            lapse.sample(fields.optString("gcode_state"),fields.optString("subtask_name"),frame());
             if (history != null && fields.has("gcode_state") && history.observe(
                     fields.optString("gcode_state"), fields.optString("subtask_name",fields.optString("gcode_file","")),
                     fields.optInt("mc_percent",-1), fields.optLong("print_error",0), now()))

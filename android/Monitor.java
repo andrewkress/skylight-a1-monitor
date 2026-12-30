@@ -20,6 +20,7 @@ import android.webkit.*;
 public class Monitor extends Activity {
     private static final String URL = "https://frame.invalid/";
     private WebView view;
+    private Weather weather;
     private final Updates updates = new Updates(this);
     void updateBadge(boolean available) {
         view.evaluateJavascript("document.querySelector('.brand').style.borderBottom="
@@ -168,6 +169,121 @@ public class Monitor extends Activity {
         timer.postDelayed(refresh,2000);
     }
 
+    void selectModel() {
+        if (printer==null || printer.jobRevision()<0) {
+            Toast.makeText(this,"Select a model during a print",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int token=printer.jobRevision();
+        Toast.makeText(this,"Reading printer models…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            try (ModelPreview service=printer.models()) {
+                java.util.List<String> files=service.list();
+                if (files.isEmpty()) throw new java.io.IOException();
+                java.util.Collections.sort(files,String.CASE_INSENSITIVE_ORDER);
+                runOnUiThread(()->{
+                    if (!foreground||token!=printer.jobRevision()) return;
+                    new android.app.AlertDialog.Builder(this).setTitle("Preview for this print")
+                        .setItems(files.toArray(new String[0]),(box,i)->
+                            printer.fetchPreview(token,files.get(i),ok->runOnUiThread(()->{
+                                if (foreground) Toast.makeText(this,ok?"Preview ready":"Preview unavailable",Toast.LENGTH_SHORT).show();
+                            }))).setNegativeButton("Cancel",null).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(()->Toast.makeText(this,"No accessible 3MF files on the printer",Toast.LENGTH_LONG).show());
+            }
+        },"model-list").start();
+    }
+
+    void screensaver() {
+        SharedPreferences prefs=getPreferences(0);
+        String place=prefs.getString("place","");
+        boolean enabled=prefs.getBoolean("saver",true);
+        String[] choices={enabled?"Turn off idle clock":"Turn on idle clock",
+            "Choose weather city", "Remove weather city"};
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Idle clock · "+(enabled?"On":"Off"))
+            .setItems(java.util.Arrays.copyOf(choices,place.isEmpty()?2:3),(d,i)->{
+                if (i==0) prefs.edit().putBoolean("saver",!enabled).apply();
+                if (i==1) chooseCity();
+                if (i==2) weather.choose(null);
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void chooseCity() {
+        android.widget.EditText input=new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setHint("City or postal code");
+        new android.app.AlertDialog.Builder(this).setTitle("Optional weather · °F")
+            .setMessage("Open-Meteo receives your search and the selected city’s coordinates for weather updates. No GPS is used.")
+            .setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search",(d,i)->{
+                String query=input.getText().toString().trim();
+                if (query.isEmpty()) return;
+                Toast.makeText(this,"Searching…",Toast.LENGTH_SHORT).show();
+                new Thread(()->{
+                    try {
+                        org.json.JSONArray cities=Weather.search(query);
+                        if (cities==null||cities.length()==0) throw new java.io.IOException();
+                        String[] names=new String[cities.length()];
+                        for (int j=0;j<names.length;j++) names[j]=Weather.place(cities.getJSONObject(j));
+                        runOnUiThread(()->{
+                            if (!foreground||isFinishing()) return;
+                            new android.app.AlertDialog.Builder(this).setTitle("Choose a city")
+                                .setItems(names,(box,index)->{
+                                    weather.choose(cities.optJSONObject(index));
+                                    Toast.makeText(this,"Weather set for "+names[index],Toast.LENGTH_SHORT).show();
+                                }).setNegativeButton("Cancel",null).show();
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(()->Toast.makeText(this,"No results. Check spelling or connection.",Toast.LENGTH_LONG).show());
+                    }
+                },"weather-search").start();
+            }).show();
+    }
+
+    void timelapse() {
+        if (printer==null) return;
+        Timelapse lapse=printer.lapse;
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Timelapse · "+(lapse.enabled()?"On":"Off"))
+            .setMessage(lapse.summary()+"\n\nSave a camera frame every 30 seconds while printing. Long prints use wider intervals. Only the latest recording is kept on this frame.")
+            .setPositiveButton(lapse.enabled()?"Turn off":"Turn on",(d,i)->lapse.enable(!lapse.enabled()))
+            .setNeutralButton("Play",(d,i)->play(lapse.frames()))
+            .setNegativeButton("Clear",(d,i)->new android.app.AlertDialog.Builder(this)
+                .setTitle("Stop recording and delete all frames?")
+                .setPositiveButton("Clear",(c,j)->lapse.clear())
+                .setNegativeButton("Cancel",null).show()).show();
+    }
+
+    private void play(java.io.File[] frames) {
+        if (frames.length==0) {
+            Toast.makeText(this,"No captured frames yet",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.widget.ImageView image=new android.widget.ImageView(this);
+        image.setAdjustViewBounds(true);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setView(image).setPositiveButton("Close",null).show();
+        java.util.concurrent.ExecutorService decoder=java.util.concurrent.Executors.newSingleThreadExecutor();
+        Runnable next=new Runnable() {
+            int index;
+            public void run() {
+                if (!dialog.isShowing() || !foreground) { dialog.dismiss(); return; }
+                java.io.File file=frames[index++%frames.length];
+                decoder.execute(()->{
+                    android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeFile(file.getPath());
+                    runOnUiThread(()->{
+                        if (!dialog.isShowing()) return;
+                        if (bitmap!=null) image.setImageBitmap(bitmap);
+                        timer.postDelayed(this,150);
+                    });
+                });
+            }
+        };
+        dialog.setOnDismissListener(d->{timer.removeCallbacks(next); decoder.shutdownNow();});
+        next.run();
+    }
+
     void history() {
         if (printer == null) {
             Toast.makeText(this,"Pair a printer first",Toast.LENGTH_LONG).show();
@@ -242,7 +358,7 @@ public class Monitor extends Activity {
         if (action == MotionEvent.ACTION_DOWN) {
             lastTouch = android.os.SystemClock.elapsedRealtime();
             waking = dimmed;
-            if (waking) { preview=false; refreshBrightness(); }
+            if (waking) { preview=false; refreshBrightness(); view.evaluateJavascript("wakeDashboard()",null); }
         }
         if (!waking) return super.dispatchTouchEvent(event);
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) waking=false;
@@ -255,11 +371,12 @@ public class Monitor extends Activity {
         if (printer == null) {
             try {
                 byte[] json = java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(),"printer.json").toPath());
-                printer = new Printer(new org.json.JSONObject(new String(json,"UTF-8")),getSharedPreferences("history",0));
+                printer = new Printer(new org.json.JSONObject(new String(json,"UTF-8")),getSharedPreferences("history",0),getFilesDir());
             } catch (Exception e) {
                 android.util.Log.e("FrameLAN","Missing pairing");
             }
         }
+        weather=new Weather(getPreferences(0));
         view = new WebView(this);
         view.setBackgroundColor(0xff0b0e10);
         setContentView(view);
@@ -312,8 +429,20 @@ public class Monitor extends Activity {
                         getAssets().open("dashboard.html"));
                     if ((URL+"status").equals(uri)) {
                         String data = printer == null ? "{\"gcode_state\":\"OFFLINE\",\"message\":\"Pair printer first\"}" : printer.status();
+                        if (getPreferences(0).getBoolean("saver",true)) {
+                            org.json.JSONObject response=new org.json.JSONObject(data);
+                            if ("IDLE".equals(response.optString("gcode_state")) ||
+                                    "FINISH".equals(response.optString("gcode_state")))
+                                response.put("saver",true).put("weather",weather.current());
+                            data=response.toString();
+                        }
                         return new WebResourceResponse("application/json","UTF-8",
                             new java.io.ByteArrayInputStream(data.getBytes("UTF-8")));
+                    }
+                    if (uri.startsWith(URL+"model?") && printer!=null) {
+                        byte[] image=printer.preview();
+                        if (image!=null) return new WebResourceResponse("image/png",null,
+                                new java.io.ByteArrayInputStream(image));
                     }
                     if (uri.startsWith(URL+"camera?") && printer!=null) {
                         byte[] jpg=printer.frame();

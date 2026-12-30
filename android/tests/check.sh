@@ -94,8 +94,17 @@ if(!issues({hms:[slot]}).alerts[0].hint.includes('Slot 3'))throw Error('slot');
 if(issues({hms:[{...slot,code:0x30002}]}).alerts.length)throw Error('auto refill');
 if(issues({print_error:0x0300400C}).alerts.length)throw Error('cancel');
 if(!issues({hms:[{attr:1,code:2}]}).alerts[0].id.includes('0001-0000-0002'))throw Error('unknown HMS');
+choose('CLOCK');
+if($('saver').hidden||!$('saverState').textContent.includes('Ready'))throw Error('idle clock');
+choose('TANGLE');
+if(!$('saver').hidden)throw Error('alert wake');
+choose('CLOCK');
+choose('RUNNING');
+if(!$('saver').hidden)throw Error('print wake');
 print('Demo and alert scenarios passed');
 JS
 gjs "$tmp/demo.js"
-java com.sun.tools.javac.Main -d "$tmp" android/Filament.java android/PrintHistory.java android/tests/MonitorTest.java
+java com.sun.tools.javac.Main -d "$tmp" android/Filament.java android/CaptureSchedule.java android/PrintHistory.java android/tests/MonitorTest.java
 java -ea -cp "$tmp" local.andy.printmonitor.MonitorTest
+java com.sun.tools.javac.Main -cp "$tmp" -d "$tmp" android/ModelPreview.java android/tests/PreviewTest.java
+java -ea -cp "$tmp" local.andy.printmonitor.PreviewTest

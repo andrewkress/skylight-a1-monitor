@@ -34,6 +34,27 @@ public class MonitorTest {
         late.observe("FINISH","Late name",100,0,60000);
         assert late.save().split("\n").length==1 && late.save().contains("Late name")
                 && late.save().contains("Finished (partial)");
-        System.out.println("AMS and history tests passed");
+        PrintHistory stats=new PrintHistory("Old  ·  vase  ·  Failed");
+        stats.observe("RUNNING","new",0,0,1000);
+        stats.observe("PAUSE","new",30,0,21000);
+        stats.observe("RUNNING","new",30,0,41000);
+        stats.observe("FINISH","new",100,0,81000);
+        String summary=new PrintHistory(stats.save()).statistics();
+        assert summary.contains("50% success") && summary.contains("0h 1m 0s") : summary;
+        assert new PrintHistory("").statistics().contains("— success");
+        CaptureSchedule schedule=new CaptureSchedule();
+        assert schedule.next("IDLE","",true,0)<0;
+        assert schedule.next("RUNNING","a",false,1)<0;
+        int first=schedule.next("RUNNING","a",true,2);
+        assert first>0;
+        assert schedule.next("RUNNING","a",true,30001)<0;
+        assert schedule.next("PAUSE","a",true,30002)<0;
+        assert schedule.next("RUNNING","a",true,31000)==first;
+        schedule.thinned(first);
+        assert schedule.next("RUNNING","a",true,61000)<0;
+        assert schedule.next("RUNNING","a",true,91000)==first;
+        assert schedule.next("FINISH","a",true,92000)<0;
+        assert schedule.next("RUNNING","a",true,93000)>first;
+        System.out.println("AMS, statistics and timelapse schedule passed");
     }
 }

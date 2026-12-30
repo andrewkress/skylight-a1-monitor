@@ -30,7 +30,18 @@ Follow the [Android build, pairing and installation guide](android/README.md). T
 
 The monitor subscribes to MQTT reports over TLS on port 8883, requests a status snapshot on connection and reads camera frames on port 6000. It does not start or control prints. Bambu Handy handles those actions separately and requires its own installation and account for cloud features.
 
-## In development · 1.3.0
+## In development · 1.4.0
+
+Tap the printer name to access the following features.
+
+- **History and statistics** shows observed print time and success rate for up to 20 jobs.
+- **Select model preview** lets you match the active print to a 3MF on the printer when automatic matching fails. Tap the thumbnail to enlarge it.
+- **Screensaver** shows the time, date and printer readiness after three idle minutes. A city is optional. Try **Demo · Idle clock** in the browser.
+- **Timelapse** captures a sequence for local playback. Only the latest sequence is kept.
+
+History, timelapse and city weather are opt-in. See the [Android guide](android/README.md) for privacy and storage details.
+
+## Released · 1.3.0
 
 Tap the printer name for **Connection diagnostics** or **Print history**. History is off by default. An AMS Lite badge shows the selected slot, material and color when available. Select **Demo · AMS Lite** in the browser to preview it.
 

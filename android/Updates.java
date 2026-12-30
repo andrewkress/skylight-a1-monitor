@@ -47,12 +47,12 @@ final class Updates {
         boolean daily = prefs().getBoolean("daily", false);
         String[] items = { "Android Settings", "Check for updates",
             (daily ? "Disable" : "Enable") + " daily GitHub checks",
-            "Connection diagnostics", "Print history",
+            "Connection diagnostics", "History and statistics", "Screensaver", "Timelapse", "Select model preview",
             "Download update " + (available == null ? "" : available.version.label) };
         PackageInfo current = installed();
         new AlertDialog.Builder(host).setTitle("A1 mini Monitor · v"
                 + current.getLongVersionCode() / 1000000 + " · " + current.versionName)
-            .setItems(java.util.Arrays.copyOf(items, available == null ? 5 : 6), (d,i) -> {
+            .setItems(java.util.Arrays.copyOf(items, available == null ? 8 : 9), (d,i) -> {
                 if (i == 0) host.startActivity(new Intent(Settings.ACTION_SETTINGS));
                 if (i == 1) check(true);
                 if (i == 2) {
@@ -61,7 +61,10 @@ final class Updates {
                 }
                 if (i == 3) host.diagnostics();
                 if (i == 4) host.history();
-                if (i == 5) offer();
+                if (i == 5) host.screensaver();
+                if (i == 6) host.timelapse();
+                if (i == 7) host.selectModel();
+                if (i == 8) offer();
             }).show();
     }
 
