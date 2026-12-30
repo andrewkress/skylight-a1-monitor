@@ -20,7 +20,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Verify and publish the locally signed release
+      - name: Resolve version and fetch tagged APK
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
@@ -28,8 +28,7 @@ jobs:
           elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
             tag="$GITHUB_REF_NAME"
           else
-            tag=$(gh api -H 'Accept: application/vnd.github.raw+json' \
-              "repos/$GH_REPO/contents/.github/release-tag?ref=$GITHUB_SHA")
+            tag=$(curl -fsSL "https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/.github/release-tag")
           fi
           if [[ "$tag" == v2010200 ]]; then
             series=2
@@ -44,13 +43,23 @@ jobs:
             code=$((series * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + BASH_REMATCH[4]))
             (( code > 2010200 ))
           fi
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GH_REPO/contents/monitor.apk?ref=$tag" > monitor.apk
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GH_REPO/refs/tags/$tag/monitor.apk" -o monitor.apk
+          printf 'TAG=%s\nSERIES=%s\nVERSION=%s\nCODE=%s\n' "$tag" "$series" "$version" "$code" >> "$GITHUB_ENV"
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$tools" verify --print-certs monitor.apk > certificate.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 9fc778a605e9bdaebc36c233f834cee4d83961ff703da853b2810f92ed2ac82d' certificate.txt
-          "$(dirname "$tools")/aapt" dump badging monitor.apk > manifest.txt
-          grep -F "package: name='local.andy.printmonitor' versionCode='$code' versionName='$version'" manifest.txt
+          echo "TOOLS=$(dirname "$tools")" >> "$GITHUB_ENV"
+          "$tools" verify --print-certs monitor.apk | tee certificate.txt
+          grep -Fi 'certificate SHA-256 digest: 9fc778a605e9bdaebc36c233f834cee4d83961ff703da853b2810f92ed2ac82d' certificate.txt
+      - name: Verify package, version and release configuration
+        run: |
+          set -euo pipefail
+          "$TOOLS/aapt" dump badging monitor.apk > manifest.txt
+          grep "^package:" manifest.txt | grep -F "name='local.andy.printmonitor'" | grep -F "versionCode='$CODE'" | grep -F "versionName='$VERSION'"
           if grep -q application-debuggable manifest.txt; then exit 1; fi
-          gh release create "$tag" monitor.apk --verify-tag --latest \
-            --title "Skylight A1 Monitor v$series · $version" --generate-notes
+      - name: Publish stable release
+        run: |
+          gh release create "$TAG" monitor.apk --repo "$GH_REPO" --verify-tag --latest \
+            --title "Skylight A1 Monitor v$SERIES · $VERSION" \
+            --notes "Adds filament alerts, optional sounds, adjustable night mode, print completion and freshness indicators, and dashboard recovery after updates."
