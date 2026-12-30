@@ -62,4 +62,4 @@ jobs:
         run: |
           gh release create "$TAG" monitor.apk --repo "$GH_REPO" --verify-tag --latest \
             --title "Skylight A1 Monitor v$SERIES · $VERSION" \
-            --notes "Adds filament alerts, optional sounds, adjustable night mode, print completion and freshness indicators, and dashboard recovery after updates."
+            --generate-notes

@@ -1,6 +1,8 @@
 package local.andy.printmonitor;
 
 import android.os.SystemClock;
+import android.content.SharedPreferences;
+import org.json.JSONArray;
 import android.util.Log;
 import org.json.JSONObject;
 import org.eclipse.paho.client.mqttv3.*;
@@ -25,10 +27,94 @@ final class Printer {
     private byte[] jpeg;
     private String message = "Waiting for printer reports";
 
-    Printer(JSONObject settings) {
+    private final SharedPreferences storage;
+    private PrintHistory history;
+    private Filament filament = new Filament();
+    private volatile String telemetryError = "Connecting", cameraError = "Connecting";
+    private volatile int generation;
+
+    Printer(JSONObject settings, SharedPreferences prefs) {
+        storage = prefs;
+        if (tracking()) history = new PrintHistory(storage.getString("jobs",""));
         config = settings;
         new Thread(this::telemetry, "telemetry").start();
         if (config.has("camera")) new Thread(this::camera, "camera").start();
+    }
+
+    boolean tracking() { return storage.getBoolean("tracking",false); }
+
+    synchronized void track(boolean enabled) {
+        storage.edit().putBoolean("tracking",enabled).apply();
+        history = enabled ? new PrintHistory(storage.getString("jobs","")) : null;
+    }
+
+    synchronized void clearHistory() {
+        storage.edit().remove("jobs").apply();
+        history = tracking() ? new PrintHistory("") : null;
+    }
+
+    synchronized String historyText() {
+        return (history == null ? new PrintHistory(storage.getString("jobs","")) : history).display();
+    }
+
+    synchronized void retry() {
+        generation++;
+        notifyAll();
+    }
+
+    private synchronized void pause(int attempt, long millis) {
+        if (attempt == generation) try { wait(millis); }
+        catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+    }
+
+    private static String age(long timestamp) {
+        if (timestamp == 0) return "No data yet";
+        long seconds = (now()-timestamp)/1000;
+        return seconds < 60 ? seconds+"s ago" : seconds/60+" min ago";
+    }
+
+    synchronized String diagnostics() {
+        String reports = connection != null && connection.isConnected() && reported != 0
+            ? (now()-reported > 45000 ? "Stale" : "Connected") : telemetryError;
+        String video = !config.has("camera") ? "Camera not paired" :
+            frame()!=null ? "Connected" : jpeg!=null ? "Stale" : cameraError;
+        return "Printer reports · " + reports + "\nLast report · " + age(lastReport)
+            + "\n\nCamera · " + video + "\nLast frame · " + age(captured);
+    }
+
+    private static String failure(Exception e) {
+        for (Throwable t=e; t!=null; t=t.getCause()) {
+            if (t instanceof CertificateException)
+                return "Certificate mismatch. Verify printer identity before pairing again.";
+            if (t instanceof MqttException && (((MqttException)t).getReasonCode()==4 ||
+                    ((MqttException)t).getReasonCode()==5)) return "Check the printer LAN access code.";
+        }
+        return "Unreachable. Check printer power, Wi-Fi and the reserved printer address.";
+    }
+
+    private void readAms(JSONObject ams) {
+        if (ams == null) return;
+        if ("0".equals(ams.optString("ams_exist_bits"))) {
+            filament = new Filament();
+            return;
+        }
+        if (ams.has("tray_now")) filament.active = ams.optInt("tray_now",-1);
+        JSONArray units = ams.optJSONArray("ams");
+        if (units == null) return; // Scalar tray changes keep the previous inventory.
+        int selected = filament.active;
+        filament = new Filament();
+        filament.active = selected;
+        for (int i=0; i<units.length(); i++) {
+            JSONObject unit = units.optJSONObject(i);
+            if (unit == null || unit.optInt("id",0)!=0) continue;
+            JSONArray trays = unit.optJSONArray("tray");
+            if (trays == null) continue;
+            for (int j=0; j<trays.length(); j++) {
+                JSONObject tray = trays.optJSONObject(j);
+                if (tray != null) filament.slot(tray.optInt("id",j),tray.optString("tray_type",""),
+                        tray.optString("tray_color",""));
+            }
+        }
     }
 
     private static long now() { return SystemClock.elapsedRealtime(); }
@@ -42,6 +128,10 @@ final class Printer {
         boolean online = connection != null && connection.isConnected() && reported != 0 && now()-reported <= 45000;
         if (lastReport != 0) data.put("reportAge", (now()-lastReport)/1000);
         if (captured != 0) data.put("frameAge", (now()-captured)/1000);
+        if (online && filament.valid()) {
+            data.put("filament",new JSONObject().put("slot",filament.active+1)
+                    .put("material",filament.material()).put("color",filament.color()));
+        }
         data.put("lamp", online ? lamp.status(now()) : "offline");
         return data.put("camera",frame()!=null).toString();
     }
@@ -66,6 +156,8 @@ final class Printer {
         try {
             JSONObject print = new JSONObject(new String(payload,"UTF-8")).optJSONObject("print");
             if (print == null) return;
+            if (reported!=0 && now()-reported>45000) filament = new Filament();
+            readAms(print.optJSONObject("ams"));
             org.json.JSONArray lights = print.optJSONArray("lights_report");
             if (lights != null) {
                 String mode = null;
@@ -101,6 +193,10 @@ final class Printer {
                     lastReport = reported = now();
                 }
             }
+            if (history != null && fields.has("gcode_state") && history.observe(
+                    fields.optString("gcode_state"), fields.optString("subtask_name",fields.optString("gcode_file","")),
+                    fields.optInt("mc_percent",-1), fields.optLong("print_error",0), now()))
+                storage.edit().putString("jobs",history.save()).apply();
         } catch (Exception ignored) { }
     }
 
@@ -129,6 +225,8 @@ final class Printer {
 
     private void telemetry() {
         for (;;) {
+            int attempt = generation;
+            telemetryError = "Connecting";
             MqttClient client = null;
             try {
                 client = new MqttClient("ssl://"+config.getString("host")+":8883",
@@ -151,8 +249,13 @@ final class Printer {
                     .put("sequence_id","0").put("command","pushall").put("version",1).put("push_target",1));
                 client.publish("device/"+config.getString("serial")+"/request",
                     query.toString().getBytes("UTF-8"),0,false);
-                while (client.isConnected()) SystemClock.sleep(2000);
+                telemetryError = "Waiting for reports";
+                while (attempt == generation && client.isConnected()) pause(attempt,2000);
+                telemetryError = "Disconnected";
+                if (client.isConnected()) client.disconnectForcibly(0,1000);
+
             } catch (Exception e) {
+                telemetryError = failure(e);
                 Log.w("FrameLAN","Telemetry: "+e.getClass().getSimpleName()+" / "+
                     (e.getCause()==null ? "-" : e.getCause().getClass().getSimpleName()));
             } finally {
@@ -162,15 +265,19 @@ final class Printer {
                 fields = new JSONObject();
                 connection = null;
                 lamp.report(null);
+                filament = new Filament();
+                if (history != null) history.gap();
                 reported = 0;
                 message = "Reconnecting to printer over Wi-Fi";
             }
-            SystemClock.sleep(8000);
+            pause(attempt,8000);
         }
     }
 
     private void camera() {
         for (;;) {
+            int attempt = generation;
+            cameraError = "Connecting";
             try (SSLSocket s = (SSLSocket)factory("camera").createSocket()) {
                 s.connect(new InetSocketAddress(config.getString("host"),6000),8000);
                 s.setSoTimeout(10000);
@@ -182,7 +289,7 @@ final class Printer {
                 s.getOutputStream().write(login.array());
                 DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
                 byte[] header = new byte[16];
-                while (true) {
+                while (generation == attempt) {
                     in.readFully(header);
                     int n = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt();
                     if (n<4 || n>5000000) throw new IOException();
@@ -192,9 +299,10 @@ final class Printer {
                     synchronized(this) { jpeg=image; captured=now(); }
                 }
             } catch (Exception e) {
+                cameraError = failure(e);
                 synchronized(this) { jpeg=null; }
                 Log.w("FrameLAN","Camera: "+e.getClass().getSimpleName());
-                SystemClock.sleep(10000);
+                pause(attempt,10000);
             }
         }
     }

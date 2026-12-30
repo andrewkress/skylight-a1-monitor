@@ -30,6 +30,10 @@ Follow the [Android build, pairing and installation guide](android/README.md). T
 
 The monitor subscribes to MQTT reports over TLS on port 8883, requests a status snapshot on connection and reads camera frames on port 6000. It does not start or control prints. Bambu Handy handles those actions separately and requires its own installation and account for cloud features.
 
+## In development · 1.3.0
+
+Tap the printer name for **Connection diagnostics** or **Print history**. History is off by default. An AMS Lite badge shows the selected slot, material and color when available. Select **Demo · AMS Lite** in the browser to preview it.
+
 ## Optional desktop monitor
 
 Install Python 3.11+, OpenSSL and paho-mqtt 2.x in a virtual environment. Pair on a trusted LAN and verify the printer address and certificate fingerprints before entering the LAN access code.

@@ -132,6 +132,63 @@ public class Monitor extends Activity {
         return bar;
     }
 
+    private String networkText() {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        for (android.net.Network network : cm.getAllNetworks()) {
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+                return "Wi-Fi connected · Check both devices are on the same LAN.";
+        }
+        return "No Wi-Fi connection detected. Reconnect the frame to the printer’s network.";
+    }
+
+    void diagnostics() {
+        if (printer == null) {
+            Toast.makeText(this,"Pair a printer first",Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+            .setTitle("Connection diagnostics")
+            .setMessage(networkText()+"\n\n"+printer.diagnostics())
+            .setPositiveButton("Retry",null)
+            .setNeutralButton("Wi-Fi", (d,i) -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)))
+            .setNegativeButton("Close",null).show();
+        Runnable refresh = new Runnable() {
+            public void run() {
+                if (!dialog.isShowing()) return;
+                dialog.setMessage(networkText()+"\n\n"+printer.diagnostics());
+                timer.postDelayed(this,2000);
+            }
+        };
+        dialog.setOnDismissListener(d -> timer.removeCallbacks(refresh));
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            printer.retry();
+            Toast.makeText(this,"Reconnecting both feeds…",Toast.LENGTH_SHORT).show();
+        });
+        timer.postDelayed(refresh,2000);
+    }
+
+    void history() {
+        if (printer == null) {
+            Toast.makeText(this,"Pair a printer first",Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean enabled = printer.tracking();
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Print history · "+(enabled?"On":"Off"))
+            .setMessage("Keep up to 20 job names, observation times and outcomes on this frame. " +
+                "No images. Turning off stops recording and keeps existing entries.\n\n"+printer.historyText())
+            .setPositiveButton(enabled?"Turn off":"Turn on",(d,i)->{
+                printer.track(!enabled);
+                history();
+            })
+            .setNeutralButton("Clear",(d,i)-> new android.app.AlertDialog.Builder(this)
+                .setTitle("Clear all local print history?")
+                .setPositiveButton("Clear",(confirm,n)->{ printer.clearHistory(); history(); })
+                .setNegativeButton("Cancel",(confirm,n)->history()).show())
+            .setNegativeButton("Close",null).show();
+    }
+
     private void nightOptions() {
         SharedPreferences prefs = getPreferences(0);
         ScrollView scroll = new ScrollView(this);
@@ -198,7 +255,7 @@ public class Monitor extends Activity {
         if (printer == null) {
             try {
                 byte[] json = java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(),"printer.json").toPath());
-                printer = new Printer(new org.json.JSONObject(new String(json,"UTF-8")));
+                printer = new Printer(new org.json.JSONObject(new String(json,"UTF-8")),getSharedPreferences("history",0));
             } catch (Exception e) {
                 android.util.Log.e("FrameLAN","Missing pairing");
             }

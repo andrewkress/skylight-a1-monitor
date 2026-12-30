@@ -59,7 +59,10 @@ JS
 sed -n '/^<script>$/,/^<\/script>/{ /^</!p; }' sample.html >> "$tmp/demo.js"
 cat >> "$tmp/demo.js" <<'JS'
 function choose(mode){$('demo').value=mode;$('demo').onchange()}
+choose('AMS');
+if($('filament').hidden||$('material').textContent!=='Slot 3 · PLA'||$('swatch').style.backgroundColor!=='#F47B21')throw Error('AMS');
 choose('CAM');
+if(!$('filament').hidden)throw Error('stale AMS');
 if($('empty').textContent!=='Last frame 24s ago'||$('state').textContent!=='Printing')throw Error('camera warning');
 choose('REPORT');
 photo.onload();
@@ -94,3 +97,5 @@ if(!issues({hms:[{attr:1,code:2}]}).alerts[0].id.includes('0001-0000-0002'))thro
 print('Demo and alert scenarios passed');
 JS
 gjs "$tmp/demo.js"
+java com.sun.tools.javac.Main -d "$tmp" android/Filament.java android/PrintHistory.java android/tests/MonitorTest.java
+java -ea -cp "$tmp" local.andy.printmonitor.MonitorTest

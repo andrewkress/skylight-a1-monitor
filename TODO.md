@@ -2,17 +2,13 @@
 
 These are proposed improvements. Keep the dashboard usable without a server and leave print job controls in Bambu Handy.
 
-## Next up
+## Implemented locally in 1.3.0 · awaiting frame tests
 
-- [ ] **Return to the dashboard after updates.** After installing v2, Bambu Handy was in front and the floating return button was gone. Restarting the frame restored the dashboard. In 1.2.0, verify automatic relaunch and the temporary Dashboard shortcut on the frame. Check that Home, night settings and the Handy shortcut still work.
-- [ ] **Explain connection failures.** Add a diagnostics panel with separate status and camera indicators, a retry button and specific guidance for Wi-Fi loss, a changed printer address or a certificate mismatch. Keep credentials hidden and preserve certificate checks.
+- [x] **Connection diagnostics.** Show Wi-Fi, printer reports and camera status separately. Retry both feeds while retaining certificate checks.
+- [x] **AMS Lite.** Display the active slot, material and color from the printer. Hide the badge for external spools or missing data.
+- [x] **Print history.** Opt in to storing up to 20 local observations. Mark gaps and incomplete jobs, support clearing, and exclude images.
 
-## Everyday use
-
-- [ ] **Show AMS Lite filament.** Display the active slot, material and color when reported. Hide the panel for external spools or missing data.
-- [ ] **Keep a local print history.** Make it opt-in, limit it to 20 jobs, mark incomplete observations and provide a clear-history button. Store no camera images.
-
-## Implemented locally in 1.2.0 · awaiting frame tests
+## Released in 1.2.0 · awaiting frame tests
 
 - [x] **Add optional sounds.** Play one chime per completion or new error. Default to silent, respect quiet hours and avoid replaying alerts on reconnect.
 - [x] **Show printer warnings.** Display filament guidance and HMS codes, wake the dimmed dashboard and clear resolved warnings.
@@ -32,5 +28,6 @@ These are proposed improvements. Keep the dashboard usable without a server and 
 
 ## Verified on the frame in v2
 
+- [x] Automatically return to the dashboard after a wireless update (confirmed with 1.2.0).
 - [x] Install a signed GitHub release wirelessly and retain printer pairing.
 - [x] Switch the printer light from the dashboard and show its reported state.
