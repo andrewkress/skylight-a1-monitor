@@ -305,13 +305,22 @@ final class Printer {
                 client.subscribe("device/"+config.getString("serial")+"/report",0,
                     (topic,msg) -> update(msg.getPayload()));
                 Log.i("FrameLAN","Subscribed to printer");
-                // A1 series reports incremental fields. Ask once for a baseline.
+                // A1 series reports incremental fields. Refresh the baseline during quiet periods.
                 JSONObject query = new JSONObject().put("pushing",new JSONObject()
                     .put("sequence_id","0").put("command","pushall").put("version",1).put("push_target",1));
-                client.publish("device/"+config.getString("serial")+"/request",
-                    query.toString().getBytes("UTF-8"),0,false);
+                byte[] request = query.toString().getBytes("UTF-8");
+                String topic = "device/"+config.getString("serial")+"/request";
                 telemetryError = "Waiting for reports";
-                while (attempt == generation && client.isConnected()) pause(attempt,2000);
+                ReportWatch watch = new ReportWatch(now());
+                while (attempt == generation && client.isConnected()) {
+                    ReportWatch.Action action;
+                    synchronized (this) {
+                        action = watch.next(now(), reported, fields.has("gcode_state"));
+                    }
+                    if (action == ReportWatch.Action.RECONNECT) break;
+                    if (action == ReportWatch.Action.REQUEST) client.publish(topic,request,0,false);
+                    pause(attempt,2000);
+                }
                 telemetryError = "Disconnected";
                 if (client.isConnected()) client.disconnectForcibly(0,1000);
 

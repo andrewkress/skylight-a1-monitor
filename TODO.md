@@ -2,7 +2,12 @@
 
 These are proposed improvements. Keep the dashboard usable without a server and leave print job controls in Bambu Handy.
 
-## 1.4.0 · built and awaiting frame tests
+## 1.4.1 · printer connection
+
+- [x] Request fresh status after 12 seconds without usable reports. Reconnect only the status feed after 45 seconds of silence, leaving the camera alone.
+- [ ] Verify on the frame during idle time and a full print. Check report age, confirm the camera stays live, and verify recovery without tapping Retry.
+
+## Released in 1.4.0 · awaiting frame tests
 
 - [x] Print statistics from the last 20 local observations, with active time and success rate.
 - [x] Match cached 3MF plate previews by name, with manual selection for unmatched jobs.

@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+java com.sun.tools.javac.Main -d "$tmp" android/ReportWatch.java android/tests/ReportWatchTest.java
+java -ea -cp "$tmp" local.andy.printmonitor.ReportWatchTest
 java com.sun.tools.javac.Main -d "$tmp" android/NightMode.java android/tests/NightTest.java
 java -ea -cp "$tmp" local.andy.printmonitor.NightTest
 java com.sun.tools.javac.Main -d "$tmp" android/ReleaseVersion.java android/UpdatePolicy.java android/tests/UpdateTest.java
