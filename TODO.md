@@ -18,7 +18,7 @@ These are proposed improvements. Keep the dashboard usable without a server and 
 
 ## Low priority
 
-- [ ] **Improve light response.** Measure the time from tap to physical light change, printer confirmation and screen refresh separately. Show confirmation promptly without guessing the light state.
+- [ ] **Refresh the light indicator sooner.** The lamp turns on and off immediately. The dashboard takes about two seconds to show the change, consistent with its polling interval. Keep showing only printer-confirmed states.
 
 ## Installation and reliability
 
