@@ -13,12 +13,14 @@ import java.security.cert.*;
 import java.util.*;
 import javax.net.ssl.*;
 
-/** One process-wide read-only connection pair. Only requests a status snapshot. */
+/** One process-wide connection pair for reports, snapshots and lamp control. */
 final class Printer {
     private static final String[] FIELDS = ("gcode_state subtask_name gcode_file mc_percent mc_remaining_time " +
         "layer_num total_layer_num spd_mag nozzle_temper nozzle_target_temper bed_temper bed_target_temper print_error").split(" ");
     private final JSONObject config;
     private JSONObject fields = new JSONObject();
+    private final Lamp lamp = new Lamp();
+    private MqttClient connection;
     private long reported, captured;
     private byte[] jpeg;
     private String message = "Waiting for printer reports";
@@ -37,13 +39,41 @@ final class Printer {
         JSONObject data = reported == 0 || now()-reported > 45000
             ? new JSONObject().put("gcode_state","OFFLINE").put("message",reported == 0 ? message : "No recent reports")
             : new JSONObject(fields.toString());
+        boolean online = connection != null && connection.isConnected() && reported != 0 && now()-reported <= 45000;
+        data.put("lamp", online ? lamp.status(now()) : "offline");
         return data.put("camera",frame()!=null).toString();
+    }
+
+    synchronized void setLamp(String mode) {
+        MqttClient client = connection;
+        if (client == null || !client.isConnected() || reported == 0 || now()-reported > 45000
+                || !lamp.request(mode, now())) return;
+        new Thread(() -> {
+            try {
+                client.publish("device/"+config.getString("serial")+"/request",
+                    Lamp.command("on".equals(mode)).getBytes("UTF-8"), 0, false);
+            } catch (Exception e) {
+                synchronized (Printer.this) {
+                    if (connection == client) lamp.failed(now());
+                }
+            }
+        }, "printer-light").start();
     }
 
     private synchronized void update(byte[] payload) {
         try {
             JSONObject print = new JSONObject(new String(payload,"UTF-8")).optJSONObject("print");
             if (print == null) return;
+            org.json.JSONArray lights = print.optJSONArray("lights_report");
+            if (lights != null) {
+                String mode = null;
+                for (int i=0; i<lights.length(); i++) {
+                    JSONObject light = lights.optJSONObject(i);
+                    if (light != null && "chamber_light".equals(light.optString("node")))
+                        mode = light.optString("mode");
+                }
+                lamp.report(mode);
+            }
             String job = print.optString("subtask_name","");
             if (now()-reported>45000 || (!job.isEmpty() && !job.equals(fields.optString("subtask_name",job))))
                 fields = new JSONObject();
@@ -95,6 +125,7 @@ final class Printer {
                 options.setUserName("bblp");
                 options.setPassword(config.getString("code").toCharArray());
                 client.connect(options);
+                synchronized (this) { connection = client; }
                 client.subscribe("device/"+config.getString("serial")+"/report",0,
                     (topic,msg) -> update(msg.getPayload()));
                 Log.i("FrameLAN","Subscribed to printer");
@@ -112,6 +143,8 @@ final class Printer {
             }
             synchronized(this) {
                 fields = new JSONObject();
+                connection = null;
+                lamp.report(null);
                 reported = 0;
                 message = "Reconnecting to printer over Wi-Fi";
             }

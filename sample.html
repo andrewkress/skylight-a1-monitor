@@ -21,6 +21,10 @@ figure img{position:absolute;width:100%;height:100%;object-fit:cover;inset:0}
 figure.big{position:fixed;inset:0;background:#050607;z-index:2;border:0;border-radius:0;cursor:zoom-out}
 figure.big img{object-fit:contain}
 figure button,.cam{position:absolute;bottom:1em;right:1em;background:#0b0e10cc;border-color:#ffffff38}
+#lamp{left:1em;right:auto;width:auto;min-height:44px;gap:.55em;padding:0 1em;font-weight:650;color:white}
+#lamp:before{content:"";width:.63em;height:.63em;background:#89949c;border-radius:50%}
+#lamp[aria-pressed=true]:before{background:#ffdc74;box-shadow:0 0 .7em #ffd963}
+#lamp:disabled{color:#c0c7cc}
 .cam{top:1.25em;left:1.25em;bottom:auto;right:auto;gap:.5em;display:flex;align-items:center;padding:.55em .85em;font-size:.82em;font-weight:600;border-radius:.7em}
 #empty{padding:2em;text-align:center;color:var(--muted)}
 article{flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:2.2vw;gap:1.2vw}
@@ -66,6 +70,7 @@ footer{display:grid;grid-template-columns:1fr 1fr}.metric{padding:2.8vw 3.4vw}.m
 <section>
 <figure id="camera"><span id="empty">Waiting for camera</span><img id="feed" alt="Printer camera" hidden>
 <span class="cam"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-4v12l-7-4"/></svg><span id="camLabel">Camera</span></span>
+<button id="lamp" hidden disabled>Light</button>
 <button id="zoom" aria-label="Expand camera"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M4 14v6h6M4 20l7-7"/></svg></button></figure>
 <article>
 <div><div class="row"><div class="tag" id="state" role="status"></div></div><h1 id="job"></h1><div id="reason"></div></div>
@@ -150,7 +155,24 @@ function printerIssue(value){
  const code=(n>>>0).toString(16).toUpperCase().padStart(8,'0');
  return (printerIssues[code]||'Check the printer display or Bambu Handy for details.')+' · '+code;
 }
+const lamp=$('lamp');
+function showLamp(mode){
+ const labels={on:'Light on',off:'Light off',pending:'Switching…',unconfirmed:'Not confirmed',offline:'Light offline',unknown:'Light unavailable'};
+ lamp.hidden=mode===undefined && lamp.hidden;
+ lamp.disabled=mode!=='on' && mode!=='off';
+ lamp.textContent=labels[mode]||labels.offline;
+ if(lamp.disabled) lamp.removeAttribute('aria-pressed');
+ else lamp.setAttribute('aria-pressed',String(mode==='on'));
+}
+lamp.onclick=e=>{
+ e.stopPropagation();
+ if(lamp.disabled)return;
+ const next=lamp.getAttribute('aria-pressed')==='true'?'off':'on';
+ showLamp('pending');
+ location.href='monitor://light/'+next;
+};
 function show(d){
+ showLamp(d.lamp);
  const k=d.gcode_state||'WAIT', idle=['IDLE','OFFLINE','WAIT'].includes(k), paused=k==='PAUSE', done=k==='FINISH';
  const color=k==='FAILED'?'#ff886f':paused?'#ffbd65':idle?'#afbeca':'#95edaa';
  document.body.style.setProperty('--accent',color);document.body.style.setProperty('--tint',color+'19');

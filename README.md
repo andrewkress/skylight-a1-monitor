@@ -21,7 +21,8 @@ python3 dashboard.py
 Follow the [Android build, pairing and installation guide](android/README.md). The original installation was tested on a Skylight Frame 2 (102-FRM-1) running Android 13 with a working WebView. Setup requires Android Settings access and temporary USB debugging. The app can be selected as Home while keeping Skylight installed.
 
 - See the live camera, job name, progress, remaining time, estimated finish, temperatures, layer count and speed.
-- Tap the clock for night mode. Tap the printer name for Android Settings.
+- On Android, tap the light button beside the camera to switch the printer lamp. The indicator follows printer reports. If a change is unconfirmed, check the printer before trying again.
+- Tap the clock for night mode. Tap the printer name for updates and Android Settings.
 - Open the optional Bambu Handy app with the MakerWorld button. A draggable shortcut returns to the dashboard, and a timer brings it back after five minutes of inactivity.
 - See short explanations for 48 common printer codes. Unknown codes remain visible.
 

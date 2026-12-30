@@ -1,6 +1,6 @@
 # Skylight A1 Monitor enhancements
 
-These are proposed improvements. Keep the dashboard usable without a server and leave print controls in Bambu Handy.
+These are proposed improvements. Keep the dashboard usable without a server and leave print job controls in Bambu Handy.
 
 ## Next up
 
@@ -11,6 +11,7 @@ These are proposed improvements. Keep the dashboard usable without a server and 
 
 ## Everyday use
 
+- [ ] **Show and control the printer light.** Display the reported on/off state beside the camera and allow a tap to switch the light. Wait for confirmation from the printer and disable the switch when offline or unsupported.
 - [ ] **Customize night mode.** Let users set quiet hours, dim level and idle delay. Preserve the existing defaults and test schedules that cross midnight.
 - [ ] **Add optional sounds.** Play one chime per completion or new error. Default to silent, respect quiet hours and avoid replaying alerts on reconnect.
 - [ ] **Show AMS Lite filament.** Display the active slot, material and color when reported. Hide the panel for external spools or missing data.

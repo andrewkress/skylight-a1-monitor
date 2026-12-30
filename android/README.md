@@ -53,3 +53,15 @@ adb install --no-incremental --no-streaming -r .lab/sdk/monitor.apk
 ## Printer messages
 
 The dashboard maps selected eight-digit device error codes from [Bambu's English error table](https://e.bambulab.com/query.php?lang=en) to local explanations. For other codes, check the printer or Handy. The dashboard never sends a print job.
+
+## Wireless updates
+
+Install the first updater-enabled monitor.apk using the existing update command above. Keep the original signing key and do not uninstall the app. Tap the printer name and choose **Check for updates**. Optional daily checks contact GitHub while the dashboard is open. A green underline beneath the printer name indicates an available update.
+
+Choose Download update and confirm. If prompted, allow installs from A1 mini Monitor, return and choose Download again. Android asks for installation confirmation. You can revoke the install permission afterward.
+
+For maintainers, increment versionCode and versionName in AndroidManifest.xml, build with the original signing key and attach only monitor.apk to a stable GitHub Release. Use a tag matching the integer versionCode, e.g. v2 for code 2. The updater checks the latest stable release in andrewkress/skylight-a1-monitor. Independently signed builds reject its APKs. Never upload provision.apk, pairing files or signing material.
+
+Before marking the updater complete, test a signed upgrade on the frame, including canceling once, confirming installation, checking printer connectivity, night settings and Home behavior, and verifying the new version in the menu.
+
+The release workflow expects the signed monitor.apk at the root of the tagged commit. Keep the APK out of main by making a separate child commit for the tag. The workflow checks the public signing certificate fingerprint, package, version code and debug flag before publishing. Fork maintainers must configure their own repository and public signer fingerprint.

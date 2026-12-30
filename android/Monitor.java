@@ -14,6 +14,11 @@ import android.webkit.*;
 public class Monitor extends Activity {
     private static final String URL = "https://frame.invalid/";
     private WebView view;
+    private final Updates updates = new Updates(this);
+    void updateBadge(boolean available) {
+        view.evaluateJavascript("document.querySelector('.brand').style.borderBottom="
+            + (available ? "'3px solid #95edaa'" : "'none'"), null);
+    }
     private static Printer printer;
     private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable goHome = () -> {
@@ -28,6 +33,12 @@ public class Monitor extends Activity {
 
     private long lastTouch = android.os.SystemClock.elapsedRealtime();
     private boolean preview, dimmed, waking;
+    private final Runnable checkUpdates = new Runnable() {
+        public void run() {
+            updates.checkIfDue();
+            timer.postDelayed(this, 3600000L);
+        }
+    };
     private final Runnable nightCheck = this::refreshBrightness;
 
     private void refreshBrightness() {
@@ -98,8 +109,15 @@ public class Monitor extends Activity {
                     "const clock=document.getElementById('clock');clock.style.padding='.6em .15em';" +
                     "clock.title='Night mode';clock.onclick=()=>location.href='monitor://night';" +
                     "btn.onclick=()=>location.href='monitor://handy';el.replaceWith(btn);})()", null);
+                updates.pageReady();
             }
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                String action = request.getUrl().toString();
+                if (request.isForMainFrame() && request.hasGesture() && URL.equals(v.getUrl())
+                        && ("monitor://light/on".equals(action) || "monitor://light/off".equals(action))) {
+                    if (printer != null) printer.setLamp(action.endsWith("/on") ? "on" : "off");
+                    return true;
+                }
                 if (request.isForMainFrame() && request.hasGesture() && URL.equals(v.getUrl())
                         && "monitor://night".equals(request.getUrl().toString())) {
                     nightOptions();
@@ -107,7 +125,7 @@ public class Monitor extends Activity {
                 }
                 if (request.isForMainFrame() && request.hasGesture() && URL.equals(v.getUrl())
                         && "monitor://settings".equals(request.getUrl().toString())) {
-                    startActivity(new Intent(Settings.ACTION_SETTINGS));
+                    updates.menu();
                     return true;
                 }
                 if (request.isForMainFrame() && request.hasGesture()
@@ -238,6 +256,7 @@ public class Monitor extends Activity {
 
     protected void onResume() {
         super.onResume();
+        timer.post(checkUpdates);
         preview=false;
         lastTouch=android.os.SystemClock.elapsedRealtime();
         refreshBrightness();
@@ -246,6 +265,7 @@ public class Monitor extends Activity {
 
     @Override protected void onPause() {
         timer.removeCallbacks(nightCheck);
+        timer.removeCallbacks(checkUpdates);
         super.onPause();
     }
 
