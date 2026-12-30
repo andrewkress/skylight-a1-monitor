@@ -6,6 +6,10 @@ import java.util.Arrays;
 final class UpdatePolicy {
     static final int LIMIT = 32 * 1024 * 1024;
 
+    static boolean relaunch(boolean staging, boolean home, long offered, long installed) {
+        return !staging && (home || (offered > 0 && offered == installed));
+    }
+
     static boolean accepts(String app, long installed, byte[] signer, String candidate,
                            long code, long expected, byte[] key, boolean debug) {
         return app.equals(candidate) && code > installed && code == expected

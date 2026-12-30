@@ -43,6 +43,17 @@ h1{font-size:1.55em;margin:.56em 0 0;line-height:1.16;letter-spacing:-.04em;over
 .metric .label svg{color:var(--green);width:1.44em;height:1.44em}
 .metric strong{display:block;font-size:1.88em;letter-spacing:-.045em;margin-top:.34em;white-space:nowrap}
 .metric small{color:var(--muted);font-size:.58em;font-weight:500;letter-spacing:-.015em}
+article{position:relative}
+#complete{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.75em;background:#123327;color:#e5fff2;text-align:center}
+#complete b{font-size:clamp(28px,5.3vw,110px);letter-spacing:-.05em;color:#95edaa}
+#cooling{font-size:1.45em;font-weight:650}
+#dismiss{width:auto;padding:0 1.4em;background:#204b3b;color:white;min-height:44px}
+#warning{position:absolute;inset:0;overflow:auto;padding:1.15em;background:#471f17;color:#fff4ec;border:2px solid #ff996c;border-radius:inherit;z-index:1}
+#warning strong{display:block;color:#ffb088;font-size:clamp(24px,3vw,62px);letter-spacing:-.04em;line-height:1.05}
+#guidance{margin:.55em 0;white-space:pre-line;overflow-wrap:anywhere}
+#faultCodes{font: .8em monospace;color:#ffd1b6;overflow-wrap:anywhere}
+#acknowledge{margin-top:.8em;background:#ffbf97;color:#361807;font-weight:700;padding:0 1em;width:auto;min-height:44px}
+#age{font-size:.8em;color:#ffcd86}
 [hidden]{display:none!important}
 @media(min-aspect-ratio:2/1){body{font-size:2.7vh}section{min-height:48vh}}
 @media(max-aspect-ratio:1/1),(max-width:680px){
@@ -62,7 +73,7 @@ footer{display:grid;grid-template-columns:1fr 1fr}.metric{padding:2.8vw 3.4vw}.m
 <div class="brand"><svg viewBox="0 0 32 32"><path d="M16 2 2 10l14 8 14-8zM2 16l14 8 14-8M2 22l14 8 14-8"/></svg>Bambu Lab A1 mini</div>
 <div class="side">
 <select id="demo" aria-label="Preview printer state">
-<option value="RUNNING">Demo · Printing</option><option value="PAUSE">Demo · Paused</option><option value="FINISH">Demo · Finished</option><option value="FAILED">Demo · Failed</option><option value="IDLE">Demo · Idle</option><option value="OFFLINE">Demo · Offline</option></select>
+<option value="RUNNING">Demo · Printing</option><option value="PAUSE">Demo · Paused</option><option value="FINISH">Demo · Finished</option><option value="FAILED">Demo · Failed</option><option value="IDLE">Demo · Idle</option><option value="OFFLINE">Demo · Offline</option><option value="CAM">Demo · Camera lost</option><option value="REPORT">Demo · Reports lost</option><option value="EMPTY">Demo · Runout</option><option value="TANGLE">Demo · Tangle</option></select>
 <span id="mode">Local printer</span>
 <time id="clock"></time>
 <button id="full" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
@@ -73,10 +84,12 @@ footer{display:grid;grid-template-columns:1fr 1fr}.metric{padding:2.8vw 3.4vw}.m
 <button id="lamp" hidden disabled>Light</button>
 <button id="zoom" aria-label="Expand camera"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M4 14v6h6M4 20l7-7"/></svg></button></figure>
 <article>
-<div><div class="row"><div class="tag" id="state" role="status"></div></div><h1 id="job"></h1><div id="reason"></div></div>
+<div><div class="row"><div class="tag" id="state" role="status"></div></div><span id="age"></span><h1 id="job"></h1><div id="reason"></div></div>
 <div><div id="percent"></div><div class="track"><div id="fill"></div></div></div>
 <div class="time"><div><div class="label">Remaining</div><strong id="remaining"></strong></div>
 <div><div class="label">Est. finish</div><strong id="finish"></strong></div></div>
+<div id="complete" hidden role="status"><b>Finished</b><span id="observed"></span><span id="cooling"></span><button id="dismiss">Dismiss</button></div>
+<div id="warning" role="alert" hidden><strong id="faultTitle"></strong><div id="guidance"></div><div id="faultCodes"></div><button id="acknowledge">Show progress</button></div>
 </article>
 </section>
 <footer>
@@ -100,6 +113,8 @@ function metric(id,a,b,unit=''){
 }
 // Concise labels keyed by Bambu device_error, not the separate 16-digit HMS codes.
 const printerIssues={
+ '03008004':'Filament ran out. Load new filament.',
+ '07FF8010':'Check the external spool for a snag or jam.',
  '07FF8007':'Check whether filament is coming out of the nozzle. Confirm on the printer.',
  '07FF8001':'Filament cut failed. Check the cutter.',
  '07FF8002':'Filament cutter stuck.',
@@ -171,6 +186,92 @@ lamp.onclick=e=>{
  showLamp('pending');
  location.href='monitor://light/'+next;
 };
+function hex32(n){return (n>>>0).toString(16).toUpperCase().padStart(8,'0')}
+function hmsIssue(id){
+ const slot=id.match(/^070([0-3])([126])([0-3])000002000([1-5])$/);
+ if(slot){
+  const where='AMS '+String.fromCharCode(65+Number(slot[1]))+' · Slot '+(Number(slot[3])+1);
+  const cause=slot[2]+slot[4];
+  if(cause==='21')return ['Filament out',where+' is empty. Load a new spool in this slot.'];
+  if(cause==='12'||cause==='61')return ['Feed overload',where+' · Check for a tangled spool or blocked feed path.'];
+  if(cause==='23'||cause==='24')return ['Possible break',where+' · Check for broken filament '+(cause==='23'?'in the AMS.':'at the toolhead.')];
+  if(cause==='25')return ['Purge failed',where+' · Check for leftover filament and follow the printer prompt.'];
+ }
+ if(id==='07FF200000020001')return ['Filament out','Load the external spool and follow the printer prompt.'];
+ if(id==='07FF600000020001')return ['Possible tangle','Check the external spool for crossed filament or a jam.'];
+ if(/^070[0-3]010000020002$/.test(id))return ['Feed overload','Check the AMS spool for snags or tangles.'];
+ if(/^070[0-3]700000020007$/.test(id))return ['Filament out','Load fresh filament in the same AMS slot.'];
+ if(/^070[0-3]700000020002$/.test(id))return ['Feed failed','Check the spool and filament path for a blockage.'];
+ return null;
+}
+function issues(d){
+ const alerts=[],notes=[];
+ for(const row of Array.isArray(d.hms)?d.hms:[]){
+  if(!(row?.attr>>>0)||!(row.code>>>0))continue;
+  const id=hex32(row.attr)+hex32(row.code);
+  const label='HMS '+id.match(/.{4}/g).join('-');
+  const detail=hmsIssue(id);
+  if(detail)alerts.push({id:label,title:detail[0],hint:detail[1]});
+  else if((row.code>>>16)===3)notes.push(label);
+  else alerts.push({id:label,title:'Printer warning',hint:'Check the printer display or Bambu Handy for details.'});
+ }
+ const reason=printerIssue(d.print_error);
+ if(reason){
+  const id=hex32(d.print_error);
+  if(['0300400C','0500400E'].includes(id))notes.push(reason);
+  else {
+   const empty=['03008004','07008011','07FF8011','07FF8030','07FFC030'].includes(id);
+   const snag=['07008010','07FF8010'].includes(id);
+   alerts.push({id,title:empty?'Filament out':snag?'Check spool':'Printer error',
+    hint:empty?'Load fresh filament in the empty slot or spool and follow the printer prompt.':
+         printerIssues[id]||'Check the printer display or Bambu Handy for details.'});
+  }
+ }
+ return {alerts,notes};
+}
+let acknowledged='',lastAlert='',connected=false;
+$('acknowledge').onclick=()=>{
+ acknowledged=lastAlert;
+ $('warning').hidden=true;
+ if(typeof FrameAlerts!=='undefined')FrameAlerts.signal(false,false,false);
+};
+function renderAlerts(d,k,justFinished){
+ const online=!['WAIT','OFFLINE'].includes(k)&&!(d.reportAge>=45);
+ const {alerts,notes}=issues(d);
+ const ids=[...new Set(alerts.map(a=>a.id))].sort().join(' · ');
+ if(online&&ids!==lastAlert)acknowledged='';
+ const visible=online&&!!ids&&ids!==acknowledged;
+ const fresh=visible&&connected&&alerts.some(a=>!lastAlert.split(' · ').includes(a.id));
+ if(visible){
+  if(cam.classList.contains('big')&&lastAlert!==ids)zoom();
+  const primary=alerts.find(a=>a.title!=='Printer warning')||alerts[0];
+  $('faultTitle').textContent=primary.title;
+  $('guidance').textContent=[...new Set(alerts.map(a=>a.hint))].join('\n');
+  if($('warning').hidden||ids!==lastAlert)$('warning').scrollTop=0;
+  $('faultCodes').textContent=ids;
+ }
+ $('warning').hidden=!visible;
+ $('reason').textContent=online&&ids?alerts[0].hint+' · '+ids:d.message||notes.join(' · ');
+ if(typeof FrameAlerts!=='undefined')FrameAlerts.signal(visible,fresh,justFinished&&!ids&&connected);
+ if(online)lastAlert=ids;
+ connected=online;
+}
+function ageLabel(seconds){
+ return seconds<60?seconds+'s':seconds<3600?Math.floor(seconds/60)+'m':Math.floor(seconds/3600)+'h';
+}
+function completion(previous,d,now){
+ const state=d.gcode_state;
+ const active=['RUNNING','PAUSE'].includes(state);
+ const job=d.subtask_name||d.gcode_file||'';
+ const same=!previous.job||!job||previous.job===job;
+ const clean=!Number(d.print_error);
+ const finished=state==='FINISH' && previous.active && same && clean && d.mc_percent===100;
+ const reset=active||['PREPARE','SLICING','FAILED','CANCELLED','CANCELED'].includes(state);
+ return {job:job||previous.job,active:active&&clean,
+         at:reset?null:finished?now:previous.at};
+}
+let progress={at:null};
+$('dismiss').onclick=()=>{progress.at=null;$('complete').hidden=true};
 function show(d){
  showLamp(d.lamp);
  const k=d.gcode_state||'WAIT', idle=['IDLE','OFFLINE','WAIT'].includes(k), paused=k==='PAUSE', done=k==='FINISH';
@@ -178,7 +279,17 @@ function show(d){
  document.body.style.setProperty('--accent',color);document.body.style.setProperty('--tint',color+'19');
  $('state').textContent=states[k]||'Unknown';
  $('job').textContent=idle?({IDLE:'Ready to print',OFFLINE:'Printer unavailable',WAIT:'Waiting for printer'})[k]:(d.subtask_name||d.gcode_file||'Print job');
- $('reason').textContent=d.message||printerIssue(d.print_error);
+ $('age').textContent=d.reportAge!=null&&(k==='OFFLINE'||d.reportAge>=15)?'Last report '+ageLabel(d.reportAge)+' ago':'';
+ const wasFinished=progress.at;
+ progress=completion(progress,d,new Date());
+ renderAlerts(d,k,!wasFinished&&!!progress.at);
+ $('complete').hidden=!progress.at;
+ if(progress.at){
+  $('observed').textContent='Seen at '+time(progress.at);
+  const temp=num(d.bed_temper);
+  $('cooling').textContent=k==='OFFLINE'||d.reportAge>=15||temp==null?'Bed unavailable':'Bed '+temp+'°C';
+ }
+
  const p=idle?null:done?100:num(d.mc_percent);
  $('percent').innerHTML=p==null?'—':Math.min(p,100)+'<small>%</small>';
  $('fill').style.width=Math.min(p||0,100)+'%';
@@ -193,9 +304,13 @@ function clearCamera(label){photo.hidden=true;photo.removeAttribute('src');$('em
 photo.onload=()=>{photo.hidden=false;$('camLabel').textContent=live?'Printer camera':'Demo camera'};
 photo.onerror=()=>clearCamera('Camera unavailable');
 function preview(){
- const k=$('demo').value, done=k==='FINISH', idle=k==='IDLE';
- show(k==='OFFLINE'?{gcode_state:k}:{gcode_state:k,subtask_name:'Spiral vase',mc_percent:67,mc_remaining_time:84,layer_num:done?420:281,total_layer_num:420,spd_mag:100,nozzle_temper:idle?24:done?85:219,nozzle_target_temper:idle||done?0:220,bed_temper:idle?23:done?38:60,bed_target_temper:idle||done?0:60,message:k==='FAILED'?'Filament runout · Check printer':''});
- if(['RUNNING','PAUSE','FAILED'].includes(k)){photo.alt='Simulated camera view of orange spiral vase';photo.src='demo.png'}else clearCamera('No camera preview');
+ const choice=$('demo').value;
+ const alarm=choice==='EMPTY'||choice==='TANGLE';
+ const k=alarm?'PAUSE':choice==='CAM'?'RUNNING':choice==='REPORT'?'OFFLINE':choice, done=k==='FINISH', idle=k==='IDLE';
+ show(k==='OFFLINE'?{gcode_state:k,reportAge:choice==='REPORT'?53:null}:{gcode_state:k,subtask_name:'Spiral vase',print_error:choice==='EMPTY'?0x07FF8011:0,
+ hms:choice==='TANGLE'?[{attr:0x07FF6000,code:0x20001}]:[],mc_percent:done?100:67,mc_remaining_time:84,layer_num:done?420:281,total_layer_num:420,spd_mag:100,nozzle_temper:idle?24:done?85:219,nozzle_target_temper:idle||done?0:220,bed_temper:idle?23:done?38:60,bed_target_temper:idle||done?0:60,message:k==='FAILED'?'Filament runout · Check printer':''});
+ if(choice==='CAM')clearCamera('Last frame '+ageLabel(24)+' ago');
+ else if(choice==='REPORT'||['RUNNING','PAUSE','FAILED'].includes(k)){photo.alt='Simulated camera view of orange spiral vase';photo.src='demo.png'}else clearCamera('No camera preview');
 }
 async function poll(){
  const control=new AbortController(),timer=setTimeout(()=>control.abort(),4500);
@@ -203,11 +318,14 @@ async function poll(){
  const response=await fetch('/status',{signal:control.signal,cache:'no-store'});
  if(!response.ok)throw Error();
  const data=await response.json();show(data);
- if(data.camera){if(photo.complete)photo.src='/camera?t='+Date.now()}else clearCamera('Camera unavailable');
+ if(data.camera){if(photo.complete)photo.src='/camera?t='+Date.now()}else clearCamera(data.frameAge==null?'Camera unavailable':'Last frame '+ageLabel(data.frameAge)+' ago');
  }catch{show({gcode_state:'OFFLINE',message:'Dashboard service unavailable'});clearCamera('Camera unavailable')}
  finally{clearTimeout(timer);setTimeout(poll,2000)}
 }
-if(live){$('demo').hidden=true;$('mode').style.display='inline';show({});poll()}else{$('demo').onchange=preview;preview();setInterval(preview,60000)}
+if(live){$('demo').hidden=true;$('mode').style.display='inline';show({});poll()}else{$('demo').onchange=()=>{
+ progress={active:$('demo').value==='FINISH',at:null};
+ preview();
+};preview();setInterval(preview,60000)}
 function zoom(){const big=cam.classList.toggle('big');$('zoom').setAttribute('aria-label',big?'Close camera':'Expand camera');document.body.style.overflow=big?'hidden':''}
 cam.onclick=zoom;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&cam.classList.contains('big'))zoom()});

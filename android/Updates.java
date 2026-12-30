@@ -21,17 +21,17 @@ final class Updates {
     Updates(Monitor host) { this.host = host; }
 
     private static final class Release {
-        final long code;
+        final ReleaseVersion version;
         final int size;
-        Release(long code, int size) { this.code = code; this.size = size; }
+        Release(ReleaseVersion version, int size) { this.version = version; this.size = size; }
     }
 
     private SharedPreferences prefs() { return host.getPreferences(0); }
 
     void pageReady() {
-        long code = prefs().getLong("releaseCode", 0);
-        if (code > installed().getLongVersionCode())
-            available = new Release(code, prefs().getInt("releaseSize", 0));
+        ReleaseVersion cached = ReleaseVersion.parse(prefs().getString("releaseTag", ""));
+        if (cached != null && cached.code > installed().getLongVersionCode())
+            available = new Release(cached, prefs().getInt("releaseSize", 0));
         badge();
     }
 
@@ -47,8 +47,10 @@ final class Updates {
         boolean daily = prefs().getBoolean("daily", false);
         String[] items = { "Android Settings", "Check for updates",
             (daily ? "Disable" : "Enable") + " daily GitHub checks",
-            "Download update v" + (available == null ? "" : available.code) };
-        new AlertDialog.Builder(host).setTitle("A1 mini Monitor · v" + installed().getLongVersionCode())
+            "Download update " + (available == null ? "" : available.version.label) };
+        PackageInfo current = installed();
+        new AlertDialog.Builder(host).setTitle("A1 mini Monitor · v"
+                + current.getLongVersionCode() / 1000000 + " · " + current.versionName)
             .setItems(java.util.Arrays.copyOf(items, available == null ? 3 : 4), (d,i) -> {
                 if (i == 0) host.startActivity(new Intent(Settings.ACTION_SETTINGS));
                 if (i == 1) check(true);
@@ -82,7 +84,8 @@ final class Updates {
                     busy = false;
                     if (host.isDestroyed()) return;
                     prefs().edit().putLong("checked", System.currentTimeMillis())
-                        .putLong("releaseCode", latest == null ? 0 : latest.code)
+                        .putLong("releaseCode", latest == null ? 0 : latest.version.code)
+                        .putString("releaseTag", latest == null ? "" : latest.version.tag)
                         .putInt("releaseSize", latest == null ? 0 : latest.size).apply();
                     available = latest;
                     badge();
@@ -107,16 +110,17 @@ final class Updates {
         if (fetch(API, data, 1048576) == -1) return null;
         JSONObject release = new JSONObject(data.toString("UTF-8"));
         String tag = release.getString("tag_name");
-        if (release.getBoolean("draft") || release.getBoolean("prerelease")
-                || !tag.matches("v[1-9][0-9]{0,8}")) throw new IOException();
-        long code = Long.parseLong(tag.substring(1));
-        if (code <= installed().getLongVersionCode()) return null;
+        if (release.getBoolean("draft") || release.getBoolean("prerelease")) throw new IOException();
+        if ("v2".equals(tag)) return null; // Original 1.1.0 release
+        ReleaseVersion version = ReleaseVersion.parse(tag);
+        if (version == null) throw new IOException();
+        if (version.code <= installed().getLongVersionCode()) return null;
         JSONArray assets = release.getJSONArray("assets");
         for (int i = 0; i < assets.length(); i++) {
             JSONObject asset = assets.getJSONObject(i);
             long size = asset.getLong("size");
             if ("monitor.apk".equals(asset.getString("name")) && size > 0 && size <= UpdatePolicy.LIMIT)
-                return new Release(code, (int)size);
+                return new Release(version, (int)size);
         }
         throw new IOException();
     }
@@ -151,7 +155,7 @@ final class Updates {
     private void offer() {
         Release r = available;
         if (r == null || busy) return;
-        new AlertDialog.Builder(host).setTitle("Update to v" + r.code + "?")
+        new AlertDialog.Builder(host).setTitle("Update to " + r.version.label + "?")
             .setMessage("Download from GitHub and verify the signature. Android will ask before installation. The dashboard will restart.")
             .setNegativeButton("Later", null).setPositiveButton("Continue", (d,i) -> {
                 if (!host.getPackageManager().canRequestPackageInstalls()) {
@@ -179,14 +183,15 @@ final class Updates {
         try {
             file = File.createTempFile("update-", ".apk", host.getCacheDir());
             try (FileOutputStream out = new FileOutputStream(file)) {
-                String path = "https://github.com/" + REPO + "/releases/download/v" + r.code + "/monitor.apk";
+                String path = "https://github.com/" + REPO + "/releases/download/" + r.version.tag + "/monitor.apk";
                 if (fetch(path, out, r.size) != r.size) throw new IOException();
             }
             PackageInfo apk = host.getPackageManager().getPackageArchiveInfo(file.getPath(),
                     PackageManager.GET_SIGNING_CERTIFICATES);
             PackageInfo current = installed();
-            if (apk == null || !UpdatePolicy.accepts(current.packageName, current.getLongVersionCode(),
-                    signer(current), apk.packageName, apk.getLongVersionCode(), r.code, signer(apk),
+            if (apk == null || !r.version.name.equals(apk.versionName)
+                    || !UpdatePolicy.accepts(current.packageName, current.getLongVersionCode(),
+                    signer(current), apk.packageName, apk.getLongVersionCode(), r.version.code, signer(apk),
                     (apk.applicationInfo.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)) {
                 failed(true, "Update rejected. Check the app version and signing key.");
                 return;

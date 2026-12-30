@@ -27,6 +27,30 @@ class Tests(unittest.TestCase):
         m.updated -= 50
         self.assertEqual(m.snapshot()[0]['gcode_state'], 'OFFLINE')
 
+    def test_independent_freshness(self):
+        m = app.Monitor()
+        with patch('dashboard.time.monotonic', return_value=100):
+            m.report(b'{"print":{"gcode_state":"RUNNING"}}')
+            m.frame, m.captured = b'frame', 79
+            status, frame = m.snapshot()
+            self.assertEqual((status['reportAge'], status['frameAge'], frame), (0, 21, None))
+        with patch('dashboard.time.monotonic', return_value=165):
+            m.captured = 164
+            status, frame = m.snapshot()
+            self.assertEqual((status['gcode_state'], status['reportAge'], frame), ('OFFLINE', 65, b'frame'))
+            m.disconnect('Lost')
+            self.assertEqual(m.snapshot()[0]['reportAge'], 65)
+            m.report(b'{"print":{"gcode_state":"IDLE"}}')
+            self.assertEqual(m.snapshot()[0]['reportAge'], 0)
+
+    def test_hms_delta_and_clear(self):
+        m = app.Monitor()
+        m.report(b'{"print":{"hms":[{"attr":123,"code":456,"extra":"hidden"},null,{}]}}')
+        m.report(b'{"print":{"gcode_state":"PAUSE"}}')
+        self.assertEqual(m.snapshot()[0]['hms'], [{'attr':123,'code':456}])
+        m.report(b'{"print":{"hms":[]}}')
+        self.assertEqual(m.snapshot()[0]['hms'], [])
+
     def test_jpeg(self):
         jpeg = b'\xff\xd8test\xff\xd9'
         packet = struct.pack('<I12x', len(jpeg)) + jpeg

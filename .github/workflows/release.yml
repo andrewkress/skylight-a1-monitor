@@ -31,14 +31,26 @@ jobs:
             tag=$(gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/$GH_REPO/contents/.github/release-tag?ref=$GITHUB_SHA")
           fi
-          [[ "$tag" =~ ^v[1-9][0-9]{0,8}$ ]]
+          if [[ "$tag" == v2010200 ]]; then
+            series=2
+            version=1.2.0
+            code=2010200
+          else
+            part='(0|[1-9][0-9]?)'
+            pattern="^v([1-9][0-9]?)-$part[.]$part[.]$part$"
+            [[ "$tag" =~ $pattern ]]
+            series=${BASH_REMATCH[1]}
+            version=${tag#*-}
+            code=$((series * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + BASH_REMATCH[4]))
+            (( code > 2010200 ))
+          fi
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GH_REPO/contents/monitor.apk?ref=$tag" > monitor.apk
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" verify --print-certs monitor.apk > certificate.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: 9fc778a605e9bdaebc36c233f834cee4d83961ff703da853b2810f92ed2ac82d' certificate.txt
           "$(dirname "$tools")/aapt" dump badging monitor.apk > manifest.txt
-          grep -F "package: name='local.andy.printmonitor' versionCode='${tag#v}'" manifest.txt
+          grep -F "package: name='local.andy.printmonitor' versionCode='$code' versionName='$version'" manifest.txt
           if grep -q application-debuggable manifest.txt; then exit 1; fi
           gh release create "$tag" monitor.apk --verify-tag --latest \
-            --title "Skylight A1 Monitor $tag" --generate-notes
+            --title "Skylight A1 Monitor v$series · $version" --generate-notes

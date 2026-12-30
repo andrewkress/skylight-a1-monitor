@@ -21,7 +21,7 @@ final class Printer {
     private JSONObject fields = new JSONObject();
     private final Lamp lamp = new Lamp();
     private MqttClient connection;
-    private long reported, captured;
+    private long reported, captured, lastReport;
     private byte[] jpeg;
     private String message = "Waiting for printer reports";
 
@@ -40,6 +40,8 @@ final class Printer {
             ? new JSONObject().put("gcode_state","OFFLINE").put("message",reported == 0 ? message : "No recent reports")
             : new JSONObject(fields.toString());
         boolean online = connection != null && connection.isConnected() && reported != 0 && now()-reported <= 45000;
+        if (lastReport != 0) data.put("reportAge", (now()-lastReport)/1000);
+        if (captured != 0) data.put("frameAge", (now()-captured)/1000);
         data.put("lamp", online ? lamp.status(now()) : "offline");
         return data.put("camera",frame()!=null).toString();
     }
@@ -77,11 +79,26 @@ final class Printer {
             String job = print.optString("subtask_name","");
             if (now()-reported>45000 || (!job.isEmpty() && !job.equals(fields.optString("subtask_name",job))))
                 fields = new JSONObject();
+            // Missing HMS means unchanged on delta reports. An empty list clears it.
+            org.json.JSONArray hms = print.optJSONArray("hms");
+            if (hms != null) {
+                org.json.JSONArray alerts = new org.json.JSONArray();
+                for (int i=0; i<hms.length(); i++) {
+                    JSONObject entry = hms.optJSONObject(i);
+                    if (entry == null) continue;
+                    long attr = entry.optLong("attr") & 0xffffffffL;
+                    long code = entry.optLong("code") & 0xffffffffL;
+                    if (attr != 0 && code != 0)
+                        alerts.put(new JSONObject().put("attr",attr).put("code",code));
+                }
+                fields.put("hms",alerts);
+                lastReport = reported = now();
+            }
             for (String key : FIELDS) {
                 Object value = print.opt(key);
                 if (value instanceof String || value instanceof Number) {
                     fields.put(key,value);
-                    reported = now();
+                    lastReport = reported = now();
                 }
             }
         } catch (Exception ignored) { }

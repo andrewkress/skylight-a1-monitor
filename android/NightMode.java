@@ -1,9 +1,15 @@
 package local.andy.printmonitor;
 
-/** The app window inherits system brightness apart from quiet hours. */
 final class NightMode {
-    static final long AWAKE_MS = 120000L;
-    static boolean dim(int hour, long idleMs, boolean enabled, boolean preview) {
-        return preview || (enabled && (hour >= 22 || hour < 7) && idleMs >= AWAKE_MS);
+    static boolean quiet(int minute, int start, int end) {
+        return start < end ? minute >= start && minute < end : minute >= start || minute < end;
+    }
+
+    static boolean sound(boolean enabled, int minute, int start, int end) {
+        return enabled && !quiet(minute,start,end);
+    }
+
+    static boolean dim(int minute, long idleMs, boolean enabled, int start, int end, int delay) {
+        return enabled && quiet(minute,start,end) && idleMs >= delay * 60000L;
     }
 }

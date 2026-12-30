@@ -1,6 +1,12 @@
 package local.andy.printmonitor;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.os.Bundle;
 import android.content.Intent;
 import android.graphics.PixelFormat;
@@ -41,13 +47,52 @@ public class Monitor extends Activity {
     };
     private final Runnable nightCheck = this::refreshBrightness;
 
+    private int previewLevel;
+
+    private boolean warning, foreground;
+
+    private int minuteNow() {
+        java.util.Calendar clock = java.util.Calendar.getInstance();
+        return clock.get(java.util.Calendar.HOUR_OF_DAY)*60 + clock.get(java.util.Calendar.MINUTE);
+    }
+
+    // Only the bundled dashboard is served. This bridge has no printer or file access.
+    private final class AlertBridge {
+        @JavascriptInterface public void signal(boolean active, boolean fault, boolean finish) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (active != warning) {
+                    warning = active;
+                    preview = false;
+                    lastTouch = android.os.SystemClock.elapsedRealtime();
+                    if (foreground) refreshBrightness();
+                }
+                if (!foreground || (!fault && !finish)) return;
+                SharedPreferences prefs = getPreferences(0);
+                if (!NightMode.sound(prefs.getBoolean(fault ? "faultSound" : "finishSound",false),
+                        minuteNow(),prefs.getInt("start",1320),prefs.getInt("end",420))) return;
+                try {
+                    android.media.ToneGenerator tone = new android.media.ToneGenerator(
+                            android.media.AudioManager.STREAM_NOTIFICATION,75);
+                    timer.postDelayed(tone::release,1000);
+                    tone.startTone(fault ? android.media.ToneGenerator.TONE_PROP_BEEP2
+                                         : android.media.ToneGenerator.TONE_PROP_ACK, 500);
+                } catch (RuntimeException ignored) {
+                    // Audio may be unavailable. The visual warning remains active.
+                }
+            });
+        }
+    }
+
     private void refreshBrightness() {
         timer.removeCallbacks(nightCheck);
-        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        int minute = minuteNow();
+        SharedPreferences prefs = getPreferences(0);
         long idle = android.os.SystemClock.elapsedRealtime()-lastTouch;
-        dimmed = NightMode.dim(hour,idle,getPreferences(0).getBoolean("night",true),preview);
+        dimmed = !warning && (preview || NightMode.dim(minute,idle,prefs.getBoolean("night",true),
+            prefs.getInt("start",1320),prefs.getInt("end",420),prefs.getInt("delay",2)));
         WindowManager.LayoutParams params = getWindow().getAttributes();
-        float target = dimmed ? 0.08f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        float target = dimmed ? (preview ? previewLevel : prefs.getInt("level",8))/100f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         if (params.screenBrightness != target) {
             params.screenBrightness = target;
             getWindow().setAttributes(params);
@@ -55,16 +100,83 @@ public class Monitor extends Activity {
         timer.postDelayed(nightCheck, 10000);
     }
 
+    private void scheduleButton(LinearLayout layout, String title, int[] times, int index) {
+        Button button = new Button(this);
+        Runnable label = () -> button.setText(String.format(java.util.Locale.getDefault(),
+                "%s  %02d:%02d", title, times[index]/60, times[index]%60));
+        label.run();
+        button.setOnClickListener(v -> new android.app.TimePickerDialog(this, (picker,h,m) -> {
+            times[index] = h*60+m;
+            label.run();
+        }, times[index]/60, times[index]%60, true).show());
+        layout.addView(button);
+    }
+
+    private SeekBar slider(LinearLayout layout, String title, String unit, int max, int value) {
+        TextView label = new TextView(this);
+        layout.addView(label);
+        SeekBar bar = new SeekBar(this);
+        bar.setMin(1);
+        bar.setMax(max);
+        bar.setContentDescription(title);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int n, boolean user) {
+                label.setText(title + "  " + n + unit);
+            }
+            public void onStartTrackingTouch(SeekBar b) {}
+            public void onStopTrackingTouch(SeekBar b) {}
+        });
+        bar.setProgress(value);
+        label.setText(title + "  " + value + unit);
+        layout.addView(bar);
+        return bar;
+    }
+
     private void nightOptions() {
-        boolean enabled = getPreferences(0).getBoolean("night",true);
-        new android.app.AlertDialog.Builder(this)
-            .setTitle("Night mode")
-            .setMessage("Dim after two minutes without a touch from 10 PM to 7 AM. Tap once to wake.")
-            .setPositiveButton(enabled ? "Turn off" : "Turn on", (d,i) -> {
-                getPreferences(0).edit().putBoolean("night",!enabled).apply();
+        SharedPreferences prefs = getPreferences(0);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int)(20 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad,0,pad,pad);
+        scroll.addView(layout);
+        CheckBox enabled = new CheckBox(this);
+        enabled.setText("Dim after inactivity");
+        enabled.setChecked(prefs.getBoolean("night",true));
+        layout.addView(enabled);
+        int[] times = {prefs.getInt("start",1320),prefs.getInt("end",420)};
+        scheduleButton(layout,"Start",times,0);
+        scheduleButton(layout,"End",times,1);
+        TextView note = new TextView(this);
+        note.setText("Equal times mean all day. Tap once to wake.");
+        layout.addView(note);
+        SeekBar level = slider(layout,"Brightness","%",100,prefs.getInt("level",8));
+        SeekBar delay = slider(layout,"Idle delay"," min",60,prefs.getInt("delay",2));
+        CheckBox faultSound = new CheckBox(this);
+        faultSound.setText("Sound for new printer alerts");
+        faultSound.setChecked(prefs.getBoolean("faultSound",false));
+        layout.addView(faultSound);
+        CheckBox finishSound = new CheckBox(this);
+        finishSound.setText("Sound when a print finishes");
+        finishSound.setChecked(prefs.getBoolean("finishSound",false));
+        layout.addView(finishSound);
+        TextView quiet = new TextView(this);
+        quiet.setText("Sounds follow notification volume and stay silent during these hours, even with dimming off.");
+        layout.addView(quiet);
+        new android.app.AlertDialog.Builder(this).setTitle("Night mode and alerts").setView(scroll)
+            .setPositiveButton("Save", (d,i) -> {
+                getPreferences(0).edit().putBoolean("night",enabled.isChecked())
+                    .putBoolean("faultSound",faultSound.isChecked()).putBoolean("finishSound",finishSound.isChecked())
+                    .putInt("start",times[0]).putInt("end",times[1])
+                    .putInt("level",level.getProgress()).putInt("delay",delay.getProgress()).apply();
+                lastTouch = android.os.SystemClock.elapsedRealtime();
                 refreshBrightness();
             })
-            .setNeutralButton("Preview", (d,i) -> { preview=true; refreshBrightness(); })
+            .setNeutralButton("Preview", (d,i) -> {
+                previewLevel = level.getProgress();
+                preview = true;
+                refreshBrightness();
+            })
             .setNegativeButton("Cancel",null).show();
     }
 
@@ -98,6 +210,7 @@ public class Monitor extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setJavaScriptEnabled(true);
+        view.addJavascriptInterface(new AlertBridge(), "FrameAlerts");
         view.setWebViewClient(new WebViewClient() {
             public void onPageFinished(WebView v, String url) {
                 if (!URL.equals(url)) return;
@@ -107,7 +220,7 @@ public class Monitor extends Activity {
                     "btn.style.cssText='width:auto;white-space:nowrap;font-size:.9em;background:#95edaa;color:#102118;border-radius:2em;padding:.55em .95em;font-weight:700';" +
                     "document.querySelector('.brand').onclick=()=>location.href='monitor://settings';" +
                     "const clock=document.getElementById('clock');clock.style.padding='.6em .15em';" +
-                    "clock.title='Night mode';clock.onclick=()=>location.href='monitor://night';" +
+                    "clock.title='Night mode and alerts';clock.onclick=()=>location.href='monitor://night';" +
                     "btn.onclick=()=>location.href='monitor://handy';el.replaceWith(btn);})()", null);
                 updates.pageReady();
             }
@@ -256,6 +369,8 @@ public class Monitor extends Activity {
 
     protected void onResume() {
         super.onResume();
+        foreground = true;
+        AfterUpdate.dashboardOpened();
         timer.post(checkUpdates);
         preview=false;
         lastTouch=android.os.SystemClock.elapsedRealtime();
@@ -264,6 +379,7 @@ public class Monitor extends Activity {
     }
 
     @Override protected void onPause() {
+        foreground = false;
         timer.removeCallbacks(nightCheck);
         timer.removeCallbacks(checkUpdates);
         super.onPause();

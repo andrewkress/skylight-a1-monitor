@@ -22,9 +22,11 @@ Follow the [Android build, pairing and installation guide](android/README.md). T
 
 - See the live camera, job name, progress, remaining time, estimated finish, temperatures, layer count and speed.
 - On Android, tap the light button beside the camera to switch the printer lamp. The indicator follows printer reports. If a change is unconfirmed, check the printer before trying again.
-- Tap the clock for night mode. Tap the printer name for updates and Android Settings.
+- A missing camera feed shows the last frame age. Printer reports show their age after 15 seconds and go offline after 45 seconds. Try Camera lost and Reports lost in the demo.
+- When the dashboard observes an active print finish at 100% without an error, it shows the time it saw the finish and the current bed temperature. Tap Dismiss to return to the job details.
+- Tap the clock to configure night mode. Tap the printer name for updates and Android Settings.
 - Open the optional Bambu Handy app with the MakerWorld button. A draggable shortcut returns to the dashboard, and a timer brings it back after five minutes of inactivity.
-- See short explanations for 48 common printer codes. Unknown codes remain visible.
+- View 50 printer error labels and selected HMS filament warnings. Try Runout and Tangle in the demo. Tap Show progress to acknowledge a warning. The code remains visible until the printer clears it.
 
 The monitor subscribes to MQTT reports over TLS on port 8883, requests a status snapshot on connection and reads camera frames on port 6000. It does not start or control prints. Bambu Handy handles those actions separately and requires its own installation and account for cloud features.
 

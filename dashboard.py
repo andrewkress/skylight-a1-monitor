@@ -28,7 +28,7 @@ class Monitor:
         self.fields = {}
         self.frame = None
         self.error = 'Waiting for printer reports'
-        self.updated = self.captured = 0
+        self.last_report = self.updated = self.captured = 0
 
     def disconnect(self, reason):
         with self.lock:
@@ -44,6 +44,12 @@ class Monitor:
         if not isinstance(report, dict):
             return
         data = {k: v for k, v in report.items() if k in FIELDS and isinstance(v, (str, int, float))}
+        if isinstance(report.get('hms'), list):
+            data['hms'] = [
+                {k: row[k] & 0xffffffff for k in ('attr', 'code')}
+                for row in report['hms'] if isinstance(row, dict)
+                and all(type(row.get(k)) is int and row[k] for k in ('attr', 'code'))
+            ]
         if not data:
             return
         with self.lock:
@@ -52,7 +58,7 @@ class Monitor:
                 and self.fields.get('subtask_name')):
                 self.fields.clear()
             self.fields.update(data)
-            self.updated = time.monotonic()
+            self.last_report = self.updated = time.monotonic()
 
     def snapshot(self):
         with self.lock:
@@ -62,6 +68,10 @@ class Monitor:
                 data = dict(gcode_state='OFFLINE', message='No recent reports' if self.updated else self.error)
             else:
                 data = self.fields.copy()
+            if self.last_report:
+                data['reportAge'] = int(now - self.last_report)
+            if self.captured:
+                data['frameAge'] = int(now - self.captured)
             return dict(data, camera=bool(frame)), frame
 
 
